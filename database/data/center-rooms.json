@@ -1,0 +1,326 @@
+{
+  "S.Z 1 Nezha": [
+    {
+      "name": "Silent Zone 1",
+      "seat_capacity": 12,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 1",
+      "seat_capacity": 32,
+      "is_rest_area": false
+    },
+    {
+      "name": "Social Zone 1",
+      "seat_capacity": 38,
+      "is_rest_area": false
+    }
+  ],
+  "S.Z 2 Inshaat": [
+    {
+      "name": "Silent Zone 1",
+      "seat_capacity": 10,
+      "is_rest_area": false
+    },
+    {
+      "name": "Silent Zone 2",
+      "seat_capacity": 19,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 1",
+      "seat_capacity": 12,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 2",
+      "seat_capacity": 22,
+      "is_rest_area": false
+    },
+    {
+      "name": "Social Zone 1",
+      "seat_capacity": 20,
+      "is_rest_area": false
+    },
+    {
+      "name": "Social Zone 2",
+      "seat_capacity": 16,
+      "is_rest_area": false
+    },
+    {
+      "name": "Architecture Zone",
+      "seat_capacity": 5,
+      "is_rest_area": false
+    }
+  ],
+  "S.Z 3 Arman": [
+    {
+      "name": "Silent Zone 1",
+      "seat_capacity": 17,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 1",
+      "seat_capacity": 15,
+      "is_rest_area": false
+    },
+    {
+      "name": "Social Zone 1",
+      "seat_capacity": 59,
+      "is_rest_area": false
+    }
+  ],
+  "Mouzaineh": [
+    {
+      "name": "Silent Zone 1",
+      "seat_capacity": 14,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 1",
+      "seat_capacity": 15,
+      "is_rest_area": false
+    },
+    {
+      "name": "Social Zone 1",
+      "seat_capacity": 84,
+      "is_rest_area": false
+    },
+    {
+      "name": "Training Zone",
+      "seat_capacity": 10,
+      "is_rest_area": false
+    }
+  ],
+  "S.Z 1 Bab touma": [
+    {
+      "name": "Silent Zone 1",
+      "seat_capacity": 13,
+      "is_rest_area": false
+    },
+    {
+      "name": "Silent Zone 2",
+      "seat_capacity": 7,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 1",
+      "seat_capacity": 11,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 2",
+      "seat_capacity": 29,
+      "is_rest_area": false
+    },
+    {
+      "name": "Social Zone 1",
+      "seat_capacity": 11,
+      "is_rest_area": false
+    },
+    {
+      "name": "Social Zone 2",
+      "seat_capacity": 21,
+      "is_rest_area": false
+    },
+    {
+      "name": "Architecture Zone",
+      "seat_capacity": 16,
+      "is_rest_area": false
+    }
+  ],
+  "S.Z 3 Bab Sharki": [
+    {
+      "name": "Silent Zone 1",
+      "seat_capacity": 13,
+      "is_rest_area": false
+    },
+    {
+      "name": "Silent Zone 2",
+      "seat_capacity": 12,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 1",
+      "seat_capacity": 14,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 2",
+      "seat_capacity": 25,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 3",
+      "seat_capacity": 50,
+      "is_rest_area": false
+    },
+    {
+      "name": "Social Zone 1",
+      "seat_capacity": 24,
+      "is_rest_area": false
+    },
+    {
+      "name": "Social Zone 2",
+      "seat_capacity": 24,
+      "is_rest_area": false
+    },
+    {
+      "name": "Architecture Zone",
+      "seat_capacity": 22,
+      "is_rest_area": false
+    },
+    {
+      "name": "IT Zone",
+      "seat_capacity": 8,
+      "is_rest_area": false
+    },
+    {
+      "name": "Dentist Zone",
+      "seat_capacity": 8,
+      "is_rest_area": false
+    },
+    {
+      "name": "Break Zone",
+      "seat_capacity": 16,
+      "is_rest_area": true
+    },
+    {
+      "name": "comfort Zone",
+      "seat_capacity": 16,
+      "is_rest_area": true
+    }
+  ],
+  "S.Z 1 Ziraa1": [
+    {
+      "name": "Silent Zone 1",
+      "seat_capacity": 12,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 1",
+      "seat_capacity": 36,
+      "is_rest_area": false
+    },
+    {
+      "name": "Social Zone 1",
+      "seat_capacity": 34,
+      "is_rest_area": false
+    }
+  ],
+  "S.Z 2 Ziraa2": [
+    {
+      "name": "Silent Zone 1",
+      "seat_capacity": 24,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 1",
+      "seat_capacity": 32,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 2",
+      "seat_capacity": 16,
+      "is_rest_area": false
+    },
+    {
+      "name": "Social Zone 1",
+      "seat_capacity": 42,
+      "is_rest_area": false
+    },
+    {
+      "name": "Architecture Zone",
+      "seat_capacity": 22,
+      "is_rest_area": false
+    }
+  ],
+  "S.Z 3 8 Azar": [
+    {
+      "name": "Silent Zone 1",
+      "seat_capacity": 20,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 1",
+      "seat_capacity": 24,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 2",
+      "seat_capacity": 22,
+      "is_rest_area": false
+    },
+    {
+      "name": "Social Zone 1",
+      "seat_capacity": 60,
+      "is_rest_area": false
+    }
+  ],
+  "Tartous": [
+    {
+      "name": "Silent Zone 1",
+      "seat_capacity": 16,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 1",
+      "seat_capacity": 25,
+      "is_rest_area": false
+    },
+    {
+      "name": "Social Zone 1",
+      "seat_capacity": 29,
+      "is_rest_area": false
+    }
+  ],
+  "Science Zone Homs": [
+    {
+      "name": "Silent Zone 1",
+      "seat_capacity": 15,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 1",
+      "seat_capacity": 13,
+      "is_rest_area": false
+    },
+    {
+      "name": "Social Zone 1",
+      "seat_capacity": 54,
+      "is_rest_area": false
+    },
+    {
+      "name": "Dentist Zone",
+      "seat_capacity": 12,
+      "is_rest_area": false
+    },
+    {
+      "name": "Break Zone",
+      "seat_capacity": 14,
+      "is_rest_area": true
+    },
+    {
+      "name": "Training Zone",
+      "seat_capacity": 24,
+      "is_rest_area": false
+    }
+  ],
+  "Science Zone Aleppo": [
+    {
+      "name": "Silent Zone 1",
+      "seat_capacity": 30,
+      "is_rest_area": false
+    },
+    {
+      "name": "Quite Zone 1",
+      "seat_capacity": 32,
+      "is_rest_area": false
+    },
+    {
+      "name": "Social Zone 1",
+      "seat_capacity": 48,
+      "is_rest_area": false
+    }
+  ]
+}

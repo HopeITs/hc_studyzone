@@ -10,6 +10,14 @@ use App\Enums\Religion;
 use App\Enums\Roles;
 
 return [
+    'center_rooms' => [
+        'capacity' => 'Center capacity',
+        'title' => 'Center rooms',
+        'rest' => 'Rest areas',
+        'seats' => 'Seats: :count',
+        'empty' => 'Room details have not been added yet.',
+        'mismatch' => 'The recorded capacity differs from the total seats in the center rooms by :count. The city manager should review the capacity.',
+    ],
     'unclassified_income' => 'Unclassified',
     'user_permissions' => [
         'edit_by_name' => 'By name',
