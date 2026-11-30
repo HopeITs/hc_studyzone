@@ -17,6 +17,7 @@ use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use Spatie\Activitylog\Models\Activity;
 
 beforeEach(function () {
     $this->center = testCenter();
@@ -98,16 +99,51 @@ it('rejects a price that would overlap a fixed period or a locked month', functi
         ->and(AdmissionPrice::count())->toBe(1);
 });
 
-it('cancels only a scheduled price and reopens the one before it', function () {
-    $current = AdmissionPrice::schedule(null, EntryType::Monthly, 1000, today()->subDays(5)->toDateString());
-    $scheduled = AdmissionPrice::schedule(null, EntryType::Monthly, 1200, today()->addDays(5)->toDateString());
+it('deletes an active or a scheduled price and reopens the one before it', function () {
+    $first = AdmissionPrice::schedule(null, EntryType::Daily, 100, today()->subDays(20)->toDateString());
+    $mistake = AdmissionPrice::schedule(null, EntryType::Daily, 500, today()->subDays(5)->toDateString());
+    $entry = dailyEntry($this, $this->center, today()->subDays(2)->toDateString());
+    $scheduled = AdmissionPrice::schedule(null, EntryType::Daily, 150, today()->addDays(5)->toDateString());
 
-    expect(fn () => $current->cancel())->toThrow(ValidationException::class);
+    expect($entry->daily_admission_fee)->toBe(500);
 
-    $scheduled->cancel();
+    $mistake->remove();
+
+    expect($first->fresh()->ends_on->toDateString())->toBe(today()->addDays(4)->toDateString())
+        ->and($entry->fresh()->daily_admission_fee)->toBe(100);
+
+    $scheduled->remove();
 
     expect(AdmissionPrice::count())->toBe(1)
-        ->and($current->fresh()->ends_on)->toBeNull();
+        ->and($first->fresh()->ends_on)->toBeNull();
+});
+
+it('corrects a price entered by mistake and recalculates its fees', function () {
+    $price = AdmissionPrice::schedule($this->center->id, EntryType::Daily, 500, today()->subDays(5)->toDateString());
+    $entry = dailyEntry($this, $this->center, today()->subDays(2)->toDateString());
+
+    $price->correct(50, null);
+
+    expect($price->fresh()->amount)->toBe(50)
+        ->and($entry->fresh()->daily_admission_fee)->toBe(50)
+        ->and(Activity::query()->where('subject_type', AdmissionPrice::class)->where('event', 'updated')->exists())->toBeTrue();
+
+    // A corrected end date may not run into the next price.
+    AdmissionPrice::schedule($this->center->id, EntryType::Daily, 70, today()->addDays(3)->toDateString());
+
+    expect(fn () => $price->fresh()->correct(50, today()->addDays(10)->toDateString()))
+        ->toThrow(ValidationException::class)
+        ->and(fn () => $price->fresh()->correct(50, null))
+        ->toThrow(ValidationException::class);
+});
+
+it('refuses to correct or delete a price that covers a locked month', function () {
+    $price = AdmissionPrice::schedule(null, EntryType::Daily, 100, today()->toDateString());
+    LockedMonth::create(['year' => today()->year, 'month' => today()->month, 'is_locked' => true, 'locked_at' => now()]);
+
+    expect(fn () => $price->correct(90, null))->toThrow(ValidationException::class)
+        ->and(fn () => $price->remove())->toThrow(ValidationException::class)
+        ->and($price->fresh()->amount)->toBe(100);
 });
 
 it('adds a default or center price from the admission categories page', function () {
@@ -126,7 +162,7 @@ it('adds a default or center price from the admission categories page', function
         ->callAction(CreateAction::class, [
             'entry_type' => EntryType::Daily(),
             'is_default' => false,
-            'center_id' => $this->other->id,
+            'center_ids' => [$this->other->id],
             'amount' => 130,
             'starts_on' => today()->toDateString(),
         ])
@@ -255,4 +291,66 @@ it('adds daily fees and paid monthly subscriptions to the financial report', fun
     expect($rows)->toHaveCount(2)
         ->and($rows->sum('amount'))->toBe(2200)
         ->and($rows->firstWhere('amount', 200)->description)->toContain('2');
+});
+
+it('keeps a default price and different center prices apart without conflict', function () {
+    $third = testCenter();
+    $start = today()->startOfMonth()->toDateString();
+
+    // Default for every center, then own prices for two centers.
+    AdmissionPrice::schedule(null, EntryType::Daily, 100, $start);
+    AdmissionPrice::scheduleFor([$this->other->id, $third->id], EntryType::Daily, 150, $start);
+
+    $atDefault = dailyEntry($this, $this->center, today()->toDateString());
+    $atOther = dailyEntry($this, $this->other, today()->toDateString());
+    $atThird = dailyEntry($this, $third, today()->toDateString());
+
+    expect($atDefault->daily_admission_fee)->toBe(100)
+        ->and($atOther->daily_admission_fee)->toBe(150)
+        ->and($atThird->daily_admission_fee)->toBe(150)
+        ->and(AdmissionPrice::whereNull('center_id')->count())->toBe(1)
+        ->and(AdmissionPrice::whereNotNull('center_id')->count())->toBe(2);
+
+    // A new default later changes only the centers without their own price.
+    AdmissionPrice::schedule(null, EntryType::Daily, 120, today()->toDateString());
+
+    expect($atDefault->fresh()->daily_admission_fee)->toBe(120)
+        ->and($atOther->fresh()->daily_admission_fee)->toBe(150)
+        ->and(AdmissionPrice::whereNull('center_id')->orderBy('starts_on')->first()->ends_on->toDateString())
+        ->toBe(today()->subDay()->toDateString());
+})->skip(fn () => today()->day === 1, 'needs two different days in the month');
+
+it('saves the same price for several centers at once, or for none if one fails', function () {
+    $third = testCenter();
+    $start = today()->startOfMonth()->toDateString();
+
+    $saved = AdmissionPrice::scheduleFor([$this->other->id, $third->id], EntryType::Monthly, 2500, $start);
+
+    expect($saved)->toBeInstanceOf(AdmissionPrice::class)
+        ->and(AdmissionPrice::where('amount', 2500)->pluck('center_id')->sort()->values()->all())
+        ->toBe(collect([$this->other->id, $third->id])->sort()->values()->all());
+
+    // $third already has a price starting that day: nothing is saved for the batch.
+    expect(fn () => AdmissionPrice::scheduleFor([$this->center->id, $third->id], EntryType::Monthly, 3000, $start))
+        ->toThrow(ValidationException::class)
+        ->and(AdmissionPrice::where('amount', 3000)->count())->toBe(0);
+});
+
+it('fixes a price from the edit and delete buttons on the page', function () {
+    Filament::setCurrentPanel('admin');
+    $this->actingAs($this->admin);
+
+    $price = AdmissionPrice::schedule(null, EntryType::Daily, 500, today()->toDateString());
+
+    Livewire::test(ListAdmissionCategories::class)
+        ->assertTableActionVisible('edit', $price)
+        ->callTableAction('edit', $price, ['amount' => 50, 'ends_on' => null])
+        ->assertHasNoTableActionErrors();
+
+    expect($price->fresh()->amount)->toBe(50);
+
+    Livewire::test(ListAdmissionCategories::class)
+        ->callTableAction('delete', $price);
+
+    expect(AdmissionPrice::count())->toBe(0);
 });

@@ -11,6 +11,7 @@ use App\Models\AdmissionPrice;
 use App\Models\Center;
 use App\Support\FinanceDisplay;
 use Filament\Actions\DeleteAction;
+use Filament\Actions\EditAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -65,15 +66,16 @@ class AdmissionCategoryResource extends Resource
         return static::canViewAny();
     }
 
-    // History is kept as it was: a price is replaced by adding a new one.
+    // A price changes by adding a new one; edit and delete are for fixing
+    // mistakes, and every change stays in the activity log.
     public static function canEdit($record): bool
     {
-        return false;
+        return static::canViewAny();
     }
 
     public static function canDelete($record): bool
     {
-        return static::canViewAny() && $record->status() === 'scheduled';
+        return static::canViewAny();
     }
 
     public static function getEloquentQuery(): Builder
@@ -114,22 +116,18 @@ class AdmissionCategoryResource extends Resource
                 ->helperText(__('general.admission_categories.is_default_help'))
                 ->default(true)
                 ->live(),
-            Select::make('center_id')
-                ->label(__('general.labels.center'))
+            Select::make('center_ids')
+                ->label(__('general.admission_categories.centers'))
+                ->helperText(__('general.admission_categories.centers_help'))
                 ->options(fn (): array => Center::query()->orderBy('name')->get()
                     ->mapWithKeys(fn (Center $center): array => [$center->id => $center->name])->all())
+                ->multiple()
                 ->searchable()
+                ->preload()
                 ->visible(fn (Get $get): bool => ! $get('is_default'))
                 ->required(fn (Get $get): bool => ! $get('is_default'))
                 ->exists('centers', 'id'),
-            TextInput::make('amount')
-                ->label(__('general.admission_categories.amount'))
-                ->suffix(fn (): string => static::currency())
-                ->integer()
-                ->minValue(1)
-                ->maxValue(100000000)
-                ->rules(fn (): array => FinanceDisplay::enabled() ? ['multiple_of:100'] : [])
-                ->required(),
+            static::amountField(),
             DatePicker::make('starts_on')
                 ->label(__('general.admission_categories.starts_on'))
                 ->helperText(__('general.admission_categories.starts_on_help'))
@@ -142,21 +140,31 @@ class AdmissionCategoryResource extends Resource
         ]);
     }
 
-    /** Save a price from the form; errors are shown as a notification. */
-    public static function savePrice(array $data): AdmissionPrice
+    public static function amountField(): TextInput
     {
-        abort_unless(static::canCreate(), 403);
+        return TextInput::make('amount')
+            ->label(__('general.admission_categories.amount'))
+            ->suffix(fn (): string => static::currency())
+            ->integer()
+            ->minValue(1)
+            ->maxValue(100000000)
+            ->rules(fn (): array => FinanceDisplay::enabled() ? ['multiple_of:100'] : [])
+            ->required();
+    }
 
-        $amount = (int) $data['amount'];
-
+    /**
+     * Run a price change; a refused change is shown as a notification and
+     * keeps the modal open.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $change
+     * @return T
+     */
+    public static function reportingErrors(callable $change): mixed
+    {
         try {
-            return AdmissionPrice::schedule(
-                ($data['is_default'] ?? true) ? null : (int) $data['center_id'],
-                EntryType::from((int) $data['entry_type']),
-                FinanceDisplay::enabled() ? intdiv($amount, 100) : $amount,
-                (string) $data['starts_on'],
-                $data['ends_on'] ?? null,
-            );
+            return $change();
         } catch (ValidationException $exception) {
             Notification::make()
                 ->danger()
@@ -166,6 +174,26 @@ class AdmissionCategoryResource extends Resource
 
             throw new Halt;
         }
+    }
+
+    /** Save a price from the form; errors are shown as a notification. */
+    public static function savePrice(array $data): AdmissionPrice
+    {
+        abort_unless(static::canCreate(), 403);
+
+        $amount = (int) $data['amount'];
+
+        $centerIds = ($data['is_default'] ?? true)
+            ? [null]
+            : array_map(intval(...), (array) ($data['center_ids'] ?? []));
+
+        return static::reportingErrors(fn (): AdmissionPrice => AdmissionPrice::scheduleFor(
+            $centerIds,
+            EntryType::from((int) $data['entry_type']),
+            FinanceDisplay::enabled() ? intdiv($amount, 100) : $amount,
+            (string) $data['starts_on'],
+            $data['ends_on'] ?? null,
+        ));
     }
 
     public static function table(Table $table): Table
@@ -225,10 +253,39 @@ class AdmissionCategoryResource extends Resource
                     ->query(fn (Builder $query): Builder => $query->covering(today()->toDateString())),
             ])
             ->recordActions([
+                EditAction::make()
+                    ->label(__('general.admission_categories.correct'))
+                    ->modalHeading(__('general.admission_categories.correct_heading'))
+                    ->modalDescription(__('general.admission_categories.correct_help'))
+                    ->visible(fn (AdmissionPrice $record): bool => static::canEdit($record))
+                    ->fillForm(fn (AdmissionPrice $record): array => [
+                        'amount' => FinanceDisplay::enabled() ? $record->amount * 100 : $record->amount,
+                        'ends_on' => $record->ends_on?->toDateString(),
+                    ])
+                    ->schema([
+                        static::amountField(),
+                        DatePicker::make('ends_on')
+                            ->label(__('general.admission_categories.ends_on'))
+                            ->helperText(__('general.admission_categories.ends_on_help')),
+                    ])
+                    ->using(function (AdmissionPrice $record, array $data): AdmissionPrice {
+                        abort_unless(static::canEdit($record), 403);
+                        $amount = (int) $data['amount'];
+
+                        static::reportingErrors(fn () => $record->correct(
+                            FinanceDisplay::enabled() ? intdiv($amount, 100) : $amount,
+                            $data['ends_on'] ?? null,
+                        ));
+
+                        return $record;
+                    })
+                    ->successNotificationTitle(__('general.admission_categories.corrected')),
                 DeleteAction::make()
-                    ->label(__('general.admission_categories.cancel_scheduled'))
+                    ->modalDescription(__('general.admission_categories.delete_help'))
+                    ->visible(fn (AdmissionPrice $record): bool => static::canDelete($record))
                     ->using(function (AdmissionPrice $record): bool {
-                        $record->cancel();
+                        abort_unless(static::canDelete($record), 403);
+                        static::reportingErrors(fn () => $record->remove());
 
                         return true;
                     }),
