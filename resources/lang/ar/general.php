@@ -10,6 +10,14 @@ use App\Enums\Religion;
 use App\Enums\Roles;
 
 return [
+    'center_rooms' => [
+        'capacity' => 'سعة المركز',
+        'title' => 'قاعات المركز',
+        'rest' => 'مناطق الاستراحة',
+        'seats' => 'عدد المقاعد: :count',
+        'empty' => 'لم تُضف تفاصيل القاعات بعد.',
+        'mismatch' => 'السعة المسجّلة لا تطابق مجموع مقاعد قاعات المركز. الفرق :count. يرجى من مدير المحافظة تدقيق السعة.',
+    ],
     'admission_categories' => [
         'monthly_covered' => 'اشتراك شهري مغطى',
         'monthly_charged' => 'اشتراك شهري مدفوع',
