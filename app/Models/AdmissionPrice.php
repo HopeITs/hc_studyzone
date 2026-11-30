@@ -35,6 +35,7 @@ class AdmissionPrice extends Model
         'ends_on' => 'date:Y-m-d',
         'amount' => 'integer',
         'entry_type' => 'integer',
+        'center_id' => 'integer',
     ];
 
     public function center(): BelongsTo
@@ -173,41 +174,132 @@ class AdmissionPrice extends Model
     }
 
     /**
-     * Remove a price that has not started yet; the period before it runs
-     * on again as it did before the price was scheduled.
+     * The same price for several centers at once (null = the default for all
+     * centers). All or nothing: if one center cannot take it, none is saved
+     * and the error names that center.
+     *
+     * @param  array<int, int|null>  $centerIds
      *
      * @throws ValidationException
      */
-    public function cancel(): void
+    public static function scheduleFor(array $centerIds, EntryType $type, int $amount, string $start, ?string $end = null): self
+    {
+        $centerIds = array_values(array_unique($centerIds, SORT_REGULAR));
+
+        if ($centerIds === []) {
+            static::fail('center_ids', 'no_center');
+        }
+
+        return DB::transaction(function () use ($centerIds, $type, $amount, $start, $end): self {
+            $price = null;
+
+            foreach ($centerIds as $centerId) {
+                try {
+                    $price = static::schedule($centerId, $type, $amount, $start, $end);
+                } catch (ValidationException $exception) {
+                    if ($centerId === null || count($centerIds) === 1) {
+                        throw $exception;
+                    }
+
+                    $center = Center::query()->find($centerId)?->name ?? (string) $centerId;
+
+                    throw ValidationException::withMessages([
+                        'center_ids' => $center.': '.collect($exception->errors())->flatten()->first(),
+                    ]);
+                }
+            }
+
+            return $price;
+        });
+    }
+
+    /**
+     * Fix a price entered by mistake: its amount and/or end date. The start
+     * stays (a wrong start is fixed by deleting the price and adding it
+     * again). The old values stay in the activity log, and the fees of the
+     * entries in the affected period are recalculated.
+     *
+     * @throws ValidationException
+     */
+    public function correct(int $amount, ?string $end): void
+    {
+        DB::transaction(function () use ($amount, $end): void {
+            $row = static::query()->lockForUpdate()->findOrFail($this->getKey());
+            $start = $row->starts_on->toDateString();
+            $oldEnd = $row->ends_on?->toDateString();
+            $end = $end ? Carbon::parse($end)->toDateString() : null;
+
+            if ($end !== null && $end < $start) {
+                static::fail('ends_on', 'end_before_start');
+            }
+
+            $next = $row->neighbour('>');
+
+            if ($next !== null) {
+                $nextStart = $next->starts_on->toDateString();
+
+                if ($end === null || $end >= $nextStart) {
+                    static::fail('ends_on', 'overlap_next', ['date' => $nextStart]);
+                }
+            }
+
+            // The whole period the old or the new values covered.
+            $until = ($oldEnd === null || $end === null) ? null : max($oldEnd, $end);
+            static::assertMonthsOpen($start, $until);
+
+            $row->update(['amount' => $amount, 'ends_on' => $end]);
+            static::recalculate(EntryType::from($row->entry_type), $row->center_id, $start, $until);
+        });
+    }
+
+    /**
+     * Delete a price entered by mistake (active, past or scheduled). The
+     * price before it runs on again up to the next one, and the fees of the
+     * entries in its period are recalculated.
+     *
+     * @throws ValidationException
+     */
+    public function remove(): void
     {
         DB::transaction(function (): void {
             $row = static::query()->lockForUpdate()->findOrFail($this->getKey());
+            $start = $row->starts_on->toDateString();
+            $end = $row->ends_on?->toDateString();
 
-            if ($row->status() !== 'scheduled') {
-                static::fail('starts_on', 'only_scheduled');
-            }
+            static::assertMonthsOpen($start, $end);
 
-            $previous = static::query()
-                ->where('entry_type', $row->entry_type)
-                ->ofScope($row->center_id)
-                ->whereDate('starts_on', '<', $row->starts_on->toDateString())
-                ->whereDate('ends_on', $row->starts_on->copy()->subDay()->toDateString())
-                ->lockForUpdate()
-                ->first();
+            $previous = $row->neighbour('<');
+            $next = $row->neighbour('>');
 
             $row->delete();
 
-            if ($previous !== null) {
-                $next = static::query()
-                    ->where('entry_type', $row->entry_type)
-                    ->ofScope($row->center_id)
-                    ->whereDate('starts_on', '>', $row->starts_on->toDateString())
-                    ->orderBy('starts_on')
-                    ->value('starts_on');
-
-                $previous->update(['ends_on' => $next ? Carbon::parse($next)->subDay()->toDateString() : null]);
+            // Only a period that ran until this price is extended again; a
+            // price given its own end date keeps it.
+            if ($previous !== null && $previous->ends_on?->copy()->addDay()->toDateString() === $start) {
+                $previous->update(['ends_on' => $next?->starts_on->copy()->subDay()->toDateString()]);
             }
+
+            static::recalculate(EntryType::from($row->entry_type), $row->center_id, $start, $end);
         });
+    }
+
+    /** The price just before ('<') or after ('>') this one in its category and scope. */
+    protected function neighbour(string $direction): ?self
+    {
+        return static::query()
+            ->where('entry_type', $this->entry_type)
+            ->ofScope($this->center_id)
+            ->whereDate('starts_on', $direction, $this->starts_on->toDateString())
+            ->orderBy('starts_on', $direction === '<' ? 'desc' : 'asc')
+            ->lockForUpdate()
+            ->first();
+    }
+
+    protected static function recalculate(EntryType $type, ?int $centerId, string $from, ?string $to): void
+    {
+        $type === EntryType::Daily
+            ? static::recalculateDailyFees($centerId, $from, $to)
+            : MonthlySubscription::recalculateFees($centerId, $from, $to);
     }
 
     /**
