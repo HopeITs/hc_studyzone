@@ -29,6 +29,8 @@ return [
         'add_price' => 'Add price',
         'is_default' => 'Default price for all centers',
         'is_default_help' => 'Applies to every center except those with their own price. Turn off to set a price for one or more centers.',
+        'entry_fee' => 'Admission fee',
+        'covered_short' => 'Covered by subscription',
         'centers' => 'Centers',
         'centers_help' => 'Pick one or more centers; each gets the same price.',
         'applies_to' => 'Applies to',
