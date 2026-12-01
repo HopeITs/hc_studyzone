@@ -13,8 +13,11 @@ use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Repeater\TableColumn;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
@@ -120,6 +123,32 @@ class CenterResource extends Resource
                         ->visibleOn('view')
                         ->columnSpanFull()
                         ->viewData(fn (?Center $record): array => ['rooms' => $record?->loadMissing('rooms')->rooms]),
+                    Repeater::make('rooms')
+                        ->label(__('general.center_rooms.title'))
+                        ->relationship('rooms', fn (Builder $query) => $query->orderBy('is_rest_area')->orderBy('id'))
+                        ->table([
+                            TableColumn::make(__('general.center_rooms.name'))->markAsRequired(),
+                            TableColumn::make(__('general.center_rooms.seat_capacity'))->markAsRequired(),
+                            TableColumn::make(__('general.center_rooms.is_rest_area')),
+                        ])
+                        ->schema([
+                            TextInput::make('name')
+                                ->required()
+                                ->maxLength(255)
+                                ->distinct(),
+                            TextInput::make('seat_capacity')
+                                ->required()
+                                ->integer()
+                                ->minValue(0)
+                                ->maxValue(65535),
+                            Toggle::make('is_rest_area')
+                                ->default(false),
+                        ])
+                        ->defaultItems(0)
+                        ->reorderable(false)
+                        ->addActionLabel(__('general.center_rooms.add'))
+                        ->hiddenOn('view')
+                        ->columnSpanFull(),
                     ...self::equipmentFields('micromotor_count', 'mecrator'),
                     ...self::equipmentFields('drafting_table_count', 'drawer'),
                     ...self::equipmentFields('hama_count', 'hama_equipment'),

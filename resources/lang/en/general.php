@@ -16,6 +16,10 @@ return [
         'rest' => 'Rest areas',
         'seats' => 'Seats: :count',
         'empty' => 'Room details have not been added yet.',
+        'name' => 'Room name',
+        'seat_capacity' => 'Seats',
+        'is_rest_area' => 'Rest area',
+        'add' => 'Add room',
         'mismatch' => 'The recorded capacity differs from the total seats in the center rooms by :count. The city manager should review the capacity.',
     ],
     'admission_categories' => [
