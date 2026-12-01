@@ -2,9 +2,11 @@
 
 namespace App\Filament\Pages;
 
+use App\Enums\EntryType;
 use App\Enums\InvoiceStatus;
 use App\Enums\Roles;
 use App\Filament\Resources\StudentResource;
+use App\Models\AdmissionPrice;
 use App\Models\CashShift;
 use App\Models\Center;
 use App\Models\InventoryItem;
@@ -15,6 +17,7 @@ use App\Models\Student;
 use App\Models\StudentEntry;
 use App\Services\PosService;
 use App\Support\FinanceAccess;
+use App\Support\PosCatalog;
 use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Forms\Components\Repeater;
@@ -49,20 +52,6 @@ class PointOfSale extends Page
 
     protected string $view = 'filament.pages.point-of-sale';
 
-    /**
-     * Fixed catalog tabs. These are data (category names shared between
-     * service categories and inventory item categories), not UI strings.
-     */
-    public const CATEGORY_TABS = [
-        'دخوليات',
-        'طباعة',
-        'قرطاسية',
-        'مشروبات',
-        'مأكولات',
-        'حجوزات',
-        'خدمات',
-    ];
-
     public ?int $centerId = null;
 
     public string $activeTab = 'all';
@@ -95,6 +84,10 @@ class PointOfSale extends Page
     public $discountValue = null;
 
     public ?string $note = null;
+
+    /** EntryType value of the admission being registered from the «دخوليات» tab, if any. */
+    #[Locked]
+    public ?int $admissionType = null;
 
     public static function getNavigationLabel(): string
     {
@@ -187,12 +180,14 @@ class PointOfSale extends Page
     }
 
     /**
-     * Catalog cards for the selected center, tab and search:
-     * ['key', 'kind', 'id', 'name', 'category', 'unit_price', 'stock'(items only)].
+     * Every sellable card of the selected center, read fresh from the
+     * catalog so new services and items appear without code changes:
+     * ['key', 'kind', 'id', 'name', 'tab', 'rule', 'unit_price', 'stock', 'threshold'].
+     * A service shows only once it has an active price in this center.
      *
      * @return Collection<int, array<string, mixed>>
      */
-    public function getCatalogProperty(): Collection
+    public function getFullCatalogProperty(): Collection
     {
         $centerId = $this->effectiveCenterId();
 
@@ -204,8 +199,6 @@ class PointOfSale extends Page
             ->where('center_id', $centerId)
             ->where('is_active', true)
             ->withSum('movements as stock_sum', 'quantity')
-            ->when($this->activeTab !== 'all', fn ($q) => $q->where('category', $this->activeTab))
-            ->when($this->search !== '', fn ($q) => $q->where('name', 'like', '%'.$this->search.'%'))
             ->orderBy('name')
             ->get()
             ->map(fn (InventoryItem $item) => [
@@ -213,7 +206,8 @@ class PointOfSale extends Page
                 'kind' => 'inventory',
                 'id' => $item->id,
                 'name' => $item->name,
-                'category' => $item->category,
+                'tab' => PosCatalog::tabForItem($item->category),
+                'rule' => PosCatalog::RULE_ANY,
                 'unit_price' => (int) $item->sale_price,
                 'stock' => (int) ($item->stock_sum ?? 0),
                 'threshold' => (int) $item->min_stock_threshold,
@@ -221,11 +215,6 @@ class PointOfSale extends Page
 
         $services = Service::query()
             ->where('is_active', true)
-            ->when(
-                $this->activeTab !== 'all',
-                fn ($q) => $q->whereHas('category', fn ($c) => $c->where('name', $this->activeTab))
-            )
-            ->when($this->search !== '', fn ($q) => $q->where('name', 'like', '%'.$this->search.'%'))
             ->with('category:id,name')
             ->orderBy('name')
             ->get();
@@ -239,23 +228,109 @@ class PointOfSale extends Page
                 'kind' => 'service',
                 'id' => $service->id,
                 'name' => $service->name,
-                'category' => $service->category?->name,
+                'tab' => PosCatalog::tabForService($service->reference_column_name, $service->category?->name),
+                'rule' => PosCatalog::ruleForReference($service->reference_column_name),
                 'unit_price' => $prices[$service->id],
                 'stock' => null,
+                'threshold' => null,
             ]);
 
         return $items->concat($services)->values();
     }
 
+    /**
+     * The fixed tabs, then one tab per inventory category that matches none
+     * of them, so a new category is never hidden.
+     *
+     * @return list<string>
+     */
+    public function getTabsProperty(): array
+    {
+        $extra = $this->fullCatalog
+            ->pluck('tab')
+            ->filter(fn (?string $tab) => $tab !== null && ! in_array($tab, PosCatalog::TABS, true))
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        return [...PosCatalog::TABS, ...$extra];
+    }
+
+    /**
+     * Cards of the active tab matching the search.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function getCatalogProperty(): Collection
+    {
+        if ($this->activeTab === PosCatalog::ADMISSIONS) {
+            return $this->admissionCards();
+        }
+
+        $term = mb_strtolower(trim($this->search));
+
+        return $this->fullCatalog
+            ->when($this->activeTab !== 'all', fn (Collection $cards) => $cards->where('tab', $this->activeTab))
+            ->when($term !== '', fn (Collection $cards) => $cards
+                ->filter(fn (array $card) => str_contains(mb_strtolower($card['name']), $term)))
+            ->values();
+    }
+
+    /**
+     * One card per admission category. Daily and monthly show today's price;
+     * the fee itself is recorded on the entry, never on a POS invoice, so the
+     * finance reports count it once.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    protected function admissionCards(): Collection
+    {
+        $centerId = $this->effectiveCenterId();
+
+        if (! $centerId) {
+            return collect();
+        }
+
+        $term = mb_strtolower(trim($this->search));
+        $today = today()->toDateString();
+
+        return collect(EntryType::cases())
+            ->map(fn (EntryType $type) => [
+                'key' => 'a-'.$type->value,
+                'kind' => 'admission',
+                'id' => $type->value,
+                'name' => __('general.entry-types.'.$type->value),
+                'tab' => PosCatalog::ADMISSIONS,
+                'rule' => PosCatalog::RULE_STUDENT,
+                'unit_price' => match ($type) {
+                    EntryType::Free => 0,
+                    EntryType::Daily, EntryType::Monthly => AdmissionPrice::amountOn($centerId, $type, $today),
+                    default => null,
+                },
+                'stock' => null,
+                'threshold' => null,
+            ])
+            ->when($term !== '', fn (Collection $cards) => $cards
+                ->filter(fn (array $card) => str_contains(mb_strtolower($card['name']), $term)))
+            ->values();
+    }
+
     public function addToCart(string $key): void
     {
+        if (str_starts_with($key, 'a-')) {
+            $this->startAdmission((int) substr($key, 2));
+
+            return;
+        }
+
         if (isset($this->cart[$key])) {
             $this->cart[$key]['quantity']++;
 
             return;
         }
 
-        $card = $this->catalog->firstWhere('key', $key);
+        $card = $this->fullCatalog->firstWhere('key', $key);
 
         if (! $card) {
             return;
@@ -268,6 +343,71 @@ class PointOfSale extends Page
             'unit_price' => $card['unit_price'],
             'quantity' => 1,
         ];
+
+        if ($card['rule'] === PosCatalog::RULE_STUDENT) {
+            $this->chooseBeneficiaryType('student');
+        }
+    }
+
+    /** Start registering an admission: it always belongs to a registered student. */
+    public function startAdmission(int $type): void
+    {
+        if (EntryType::tryFrom($type) === null) {
+            return;
+        }
+
+        $this->admissionType = $type;
+        $this->chooseBeneficiaryType('student');
+    }
+
+    public function cancelAdmission(): void
+    {
+        $this->admissionType = null;
+    }
+
+    /**
+     * Who may buy the current cart, decided from the catalog on the server
+     * (the cart itself is browser-writable): one of PosCatalog::RULE_*.
+     */
+    public function getBeneficiaryRuleProperty(): string
+    {
+        if ($this->admissionType !== null) {
+            return PosCatalog::RULE_STUDENT;
+        }
+
+        $serviceIds = collect($this->cart)
+            ->where('kind', 'service')
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        if ($serviceIds === []) {
+            return PosCatalog::RULE_ANY;
+        }
+
+        return PosCatalog::strictestRule(
+            Service::query()->whereIn('id', $serviceIds)->pluck('reference_column_name')
+        );
+    }
+
+    /** Link to the entry form for the selected student, preset to this center and admission category. */
+    public function getAdmissionUrlProperty(): ?string
+    {
+        if ($this->admissionType === null) {
+            return null;
+        }
+
+        $student = Student::query()->find($this->studentId);
+
+        if ($student === null || ! $student->canHaveEntry() || ! StudentResource::canEdit($student)) {
+            return null;
+        }
+
+        return StudentResource::getUrl('create-entry', [
+            'record' => $student,
+            'center_id' => $this->effectiveCenterId(),
+            'entry_type' => $this->admissionType,
+        ]);
     }
 
     public function removeLine(string $key): void
@@ -288,13 +428,19 @@ class PointOfSale extends Page
     {
         $this->reset([
             'cart', 'beneficiaryType', 'beneficiaryName', 'studentNumber', 'studentId', 'studentSearch',
-            'discountType', 'discountValue', 'note',
+            'discountType', 'discountValue', 'note', 'admissionType',
         ]);
     }
 
     public function chooseBeneficiaryType(string $type): void
     {
         if (! in_array($type, ['student', 'walk_in'], true) || $this->beneficiaryType === $type) {
+            return;
+        }
+
+        if ($type === 'walk_in' && $this->beneficiaryRule === PosCatalog::RULE_STUDENT) {
+            $this->notifyDanger(__('pos.messages.student_only'));
+
             return;
         }
 
@@ -359,6 +505,12 @@ class PointOfSale extends Page
     public function clearStudent(): void
     {
         $this->reset(['studentId', 'studentSearch', 'beneficiaryName', 'studentNumber']);
+    }
+
+    /** The new-student form, for a cashier allowed to register students; opened in a new tab so the cart stays. */
+    public function getCreateStudentUrlProperty(): ?string
+    {
+        return StudentResource::canCreate() ? StudentResource::getUrl('create') : null;
     }
 
     public function getSelectedStudentHasVisitProperty(): ?bool
@@ -458,6 +610,13 @@ class PointOfSale extends Page
 
         if (empty($this->cart)) {
             $this->notifyDanger(__('pos.messages.cart_empty'));
+
+            return;
+        }
+
+        if ($this->beneficiaryRule === PosCatalog::RULE_STUDENT && $this->studentId === null) {
+            $this->beneficiaryType = 'student';
+            $this->notifyDanger(__('pos.messages.student_only'));
 
             return;
         }

@@ -66,6 +66,28 @@ return [
         'no_students_found' => 'No matching student. Try the first name and surname, or search by phone.',
         'select_student' => 'Select a student from the search results.',
         'refine_student_search' => 'Add a surname to narrow the results.',
+        'student_only' => 'Internet, hall bookings and admissions are for registered students only — find the student.',
+        'printing_prefers_student' => 'Printing is better linked to a registered student. You can still record it for a walk-in customer.',
+    ],
+
+    'new_student' => [
+        'register' => 'Register a new student',
+        'hint' => 'The student form opens in a new tab and this invoice stays as it is. After saving, come back and search for the student here.',
+        'no_permission' => 'You may not add students — ask an administrator to register the student, then search again.',
+    ],
+
+    'rules' => [
+        'student_only_badge' => 'Registered student only',
+    ],
+
+    'admission' => [
+        'tab_hint' => 'Pick the admission category, then find the student (even one with no visit yet). The fee is recorded on the visit itself, not on this invoice.',
+        'price_on_form' => 'Priced on the visit form',
+        'selected' => 'Admission: :type',
+        'pick_student' => 'Find the registered student in the search below.',
+        'register_hint' => 'The visit form opens in a new tab with this center and category. After saving, come back and choose “Check again”.',
+        'register' => 'Register :type admission',
+        'cancel' => 'Cancel admission',
     ],
 
     'unpaid' => [
@@ -97,6 +119,7 @@ return [
         'insufficient_stock' => 'Requested quantity of ":item" is not available in stock (available: :available).',
         'student_not_found' => 'The selected student does not exist.',
         'center_mismatch' => 'You may only perform sales operations for your own center.',
+        'student_required' => '":service" is sold only to a registered student — select the student.',
     ],
 
     'notes' => [
