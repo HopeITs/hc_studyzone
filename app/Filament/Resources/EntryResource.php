@@ -75,6 +75,7 @@ class EntryResource extends Resource
         $query = parent::getEloquentQuery()->with([
             'student.studentEducations',
             'center.city',
+            'services.service',
         ]);
 
         return match (true) {
@@ -250,6 +251,16 @@ class EntryResource extends Resource
                 TextColumn::make('services_list')
                     ->label(__('general.labels.provided_services'))
                     ->formatStateUsing(fn ($record) => $record->services_list ?? '-')
+                    ->toggleable(),
+
+                TextColumn::make('admission_fee')
+                    ->label(__('general.admission_categories.entry_fee'))
+                    ->state(fn ($record): string => match (true) {
+                        $record->monthly_status === \App\Support\MonthlySubscription::COVERED => __('general.admission_categories.covered_short'),
+                        $record->admission_fee !== null => $record->admission_fee.' SYP',
+                        default => '-',
+                    })
+                    ->extraAttributes(['class' => 'donor-hide'])
                     ->toggleable(),
 
                 TextColumn::make('total_amount')

@@ -95,16 +95,23 @@ class StudentEntry extends Model
         return $this->hasMany(EntryService::class, 'entry_id');
     }
 
+    /** Services plus the admission fee (daily fee, or a paid monthly subscription). */
     public function getTotalAmountAttribute(): int
     {
-        return $this->services->sum('total');
+        return (int) $this->services->sum('total') + (int) $this->admission_fee;
+    }
+
+    public function getAdmissionFeeAttribute(): ?int
+    {
+        $fee = $this->attributes['daily_admission_fee'] ?? $this->attributes['monthly_admission_fee'] ?? null;
+
+        return $fee === null ? null : (int) $fee;
     }
 
  public function getServicesListAttribute(): string
 {
-    return $this->services()
-        ->with('service')
-        ->get()
+    // Uses the loaded relation, so the entries table does not query per row.
+    return $this->loadMissing('services.service')->services
         ->groupBy(fn ($item) => $item->service->reference_column_name)
         ->map(function ($group, $referenceColumnName) {
             return match ($referenceColumnName) {
