@@ -82,7 +82,7 @@
                                 {{ __('pos.catalog.all') }}
                             </button>
 
-                            @foreach (\App\Filament\Pages\PointOfSale::CATEGORY_TABS as $tab)
+                            @foreach ($this->tabs as $tab)
                                 <button
                                     type="button"
                                     wire:click="$set('activeTab', @js($tab))"
@@ -96,6 +96,10 @@
                                 </button>
                             @endforeach
                         </div>
+
+                        @if ($this->activeTab === \App\Support\PosCatalog::ADMISSIONS)
+                            <p class="text-sm text-gray-600 dark:text-gray-300">{{ __('pos.admission.tab_hint') }}</p>
+                        @endif
 
                         {{-- Cards --}}
                         @if ($this->catalog->isEmpty())
@@ -116,12 +120,24 @@
                                         </span>
 
                                         <span class="text-sm font-bold text-[#023D55] dark:text-[#F99E1E]">
-                                            {{ number_format($card['unit_price']) }} SYP
+                                            @if ($card['unit_price'] === null)
+                                                {{ __('pos.admission.price_on_form') }}
+                                            @else
+                                                {{ number_format($card['unit_price']) }} SYP
+                                            @endif
                                         </span>
 
-                                        @if ($card['kind'] === 'inventory')
+                                        @if ($card['kind'] === 'admission')
+                                            <x-filament::badge color="warning">
+                                                {{ __('pos.rules.student_only_badge') }}
+                                            </x-filament::badge>
+                                        @elseif ($card['kind'] === 'inventory')
                                             <x-filament::badge :color="$card['stock'] <= 0 ? 'gray' : ($card['stock'] <= $card['threshold'] ? 'primary' : 'secondary')">
                                                 {{ __('pos.catalog.stock') }}: {{ $card['stock'] }}
+                                            </x-filament::badge>
+                                        @elseif ($card['rule'] === \App\Support\PosCatalog::RULE_STUDENT)
+                                            <x-filament::badge color="warning">
+                                                {{ __('pos.rules.student_only_badge') }}
                                             </x-filament::badge>
                                         @else
                                             <x-filament::badge color="secondary">
@@ -197,17 +213,55 @@
                     @endif
 
                     {{-- Beneficiary --}}
+                    @php($beneficiaryRule = $this->beneficiaryRule)
                     <div class="space-y-3">
+                        @if ($admissionType !== null)
+                            <div class="space-y-2 rounded-lg border border-warning-300 bg-warning-50 px-3 py-2 text-sm dark:border-warning-500/30 dark:bg-warning-500/10" role="status">
+                                <div class="flex items-start justify-between gap-2">
+                                    <p class="font-semibold text-warning-800 dark:text-warning-300">
+                                        {{ __('pos.admission.selected', ['type' => __('general.entry-types.'.$admissionType)]) }}
+                                    </p>
+                                    <button
+                                        type="button"
+                                        wire:click="cancelAdmission"
+                                        class="shrink-0 text-gray-400 hover:text-danger-500"
+                                        title="{{ __('pos.admission.cancel') }}"
+                                        aria-label="{{ __('pos.admission.cancel') }}"
+                                    >
+                                        &times;
+                                    </button>
+                                </div>
+                                @if (! $studentId)
+                                    <p class="text-gray-700 dark:text-gray-200">{{ __('pos.admission.pick_student') }}</p>
+                                @elseif ($admissionUrl = $this->admissionUrl)
+                                    <p class="text-gray-700 dark:text-gray-200">{{ __('pos.admission.register_hint') }}</p>
+                                    <div class="flex flex-wrap gap-2">
+                                        <x-filament::button tag="a" :href="$admissionUrl" target="_blank" rel="noopener" icon="heroicon-o-ticket">
+                                            {{ __('pos.admission.register', ['type' => __('general.entry-types.'.$admissionType)]) }}
+                                        </x-filament::button>
+                                        <x-filament::button color="gray" wire:click="$refresh">
+                                            {{ __('pos.actions.refresh_visit') }}
+                                        </x-filament::button>
+                                    </div>
+                                @else
+                                    <p class="text-gray-700 dark:text-gray-200">{{ __('pos.messages.visit_registration_unavailable') }}</p>
+                                @endif
+                            </div>
+                        @endif
+
                         <fieldset class="min-w-0 space-y-2">
                             <legend class="text-sm font-medium text-gray-950 dark:text-white">{{ __('pos.fields.beneficiary_type') }}</legend>
                             <div class="sz-pos-pair">
                                 @foreach (['walk_in', 'student'] as $type)
+                                    @php($locked = $type === 'walk_in' && $beneficiaryRule === \App\Support\PosCatalog::RULE_STUDENT)
                                     <button
                                         type="button"
                                         wire:click="chooseBeneficiaryType(@js($type))"
                                         aria-pressed="{{ $beneficiaryType === $type ? 'true' : 'false' }}"
+                                        @disabled($locked)
+                                        @if ($locked) title="{{ __('pos.messages.student_only') }}" @endif
                                         @class([
-                                            'min-h-10 rounded-lg border px-3 py-2 text-sm font-medium',
+                                            'min-h-10 rounded-lg border px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50',
                                             'border-[#023D55] bg-[#023D55] text-white dark:border-[#F99E1E] dark:bg-[#F99E1E] dark:text-[#023D55]' => $beneficiaryType === $type,
                                             'border-gray-200 text-gray-700 hover:bg-gray-50 dark:border-white/10 dark:text-gray-200 dark:hover:bg-white/5' => $beneficiaryType !== $type,
                                         ])
@@ -216,6 +270,14 @@
                                     </button>
                                 @endforeach
                             </div>
+                            @if ($beneficiaryRule === \App\Support\PosCatalog::RULE_STUDENT && $admissionType === null)
+                                <p class="text-xs text-gray-600 dark:text-gray-300">{{ __('pos.messages.student_only') }}</p>
+                            @elseif ($beneficiaryRule === \App\Support\PosCatalog::RULE_PREFER_STUDENT && $beneficiaryType === 'walk_in')
+                                <div class="flex items-start gap-2 rounded-lg bg-warning-50 px-3 py-2 text-sm text-warning-800 ring-1 ring-warning-300 dark:bg-warning-500/10 dark:text-warning-300 dark:ring-warning-500/30" role="status">
+                                    <x-heroicon-o-exclamation-triangle class="mt-0.5 h-4 w-4 shrink-0" />
+                                    <span>{{ __('pos.messages.printing_prefers_student') }}</span>
+                                </div>
+                            @endif
                         </fieldset>
                         @if ($beneficiaryType === 'student')
                             <div>
@@ -237,7 +299,9 @@
                                             &times;
                                         </button>
                                     </div>
-                                @if ($this->selectedStudentHasVisit === false)
+                                @if ($this->selectedStudentHasVisit === false && $admissionType !== null)
+                                    <x-filament::badge color="warning">{{ __('pos.messages.student_has_no_visit') }}</x-filament::badge>
+                                @elseif ($this->selectedStudentHasVisit === false)
                                     <div class="space-y-2 rounded-lg border border-gray-200 px-3 py-2 dark:border-white/10" role="status">
                                         <x-filament::badge color="warning">
                                             {{ __('pos.messages.student_has_no_visit') }}
@@ -290,7 +354,17 @@
                                             @endforeach
                                         </ul>
                                     @elseif (mb_strlen(trim($studentSearch)) >= 2)
-                                        <p class="mt-1 text-xs text-gray-400">{{ __('pos.messages.no_students_found') }}</p>
+                                        <div class="mt-2 space-y-2 rounded-lg border border-gray-200 px-3 py-2 dark:border-white/10" role="status">
+                                            <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('pos.messages.no_students_found') }}</p>
+                                            @if ($createStudentUrl = $this->createStudentUrl)
+                                                <p class="text-sm text-gray-600 dark:text-gray-300">{{ __('pos.new_student.hint') }}</p>
+                                                <x-filament::button tag="a" :href="$createStudentUrl" target="_blank" rel="noopener" icon="heroicon-o-user-plus" size="sm">
+                                                    {{ __('pos.new_student.register') }}
+                                                </x-filament::button>
+                                            @else
+                                                <p class="text-sm text-gray-600 dark:text-gray-300">{{ __('pos.new_student.no_permission') }}</p>
+                                            @endif
+                                        </div>
                                     @endif
                                     @if ($studentResults->count() === 12)
                                         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ __('pos.messages.refine_student_search') }}</p>
