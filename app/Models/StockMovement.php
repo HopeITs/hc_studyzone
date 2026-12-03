@@ -20,6 +20,8 @@ class StockMovement extends Model
     protected $casts = [
         'type' => StockMovementType::class,
         'quantity' => 'integer',
+        'pack_quantity' => 'integer',
+        'units_per_pack' => 'integer',
         'cost' => 'integer',
     ];
 

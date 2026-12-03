@@ -38,6 +38,13 @@ class FinanceTemplateImporter
     private const UNITS = [
         'قطعة' => InventoryUnit::Piece,
         'علبة' => InventoryUnit::Box,
+        'كرتونة' => InventoryUnit::Carton,
+        'حزمة' => InventoryUnit::Pack,
+        'ربطة' => InventoryUnit::Pack,
+        'كيس' => InventoryUnit::Bag,
+        'عبوة' => InventoryUnit::Bottle,
+        'ورقة' => InventoryUnit::Sheet,
+        'غرام' => InventoryUnit::Gram,
         'كغ' => InventoryUnit::Kg,
         // Staff often type the word instead of picking the dropdown abbreviation.
         'كيلو' => InventoryUnit::Kg,

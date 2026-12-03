@@ -25,6 +25,35 @@ return [
         'user' => 'المستخدم',
         'invoice' => 'فاتورة',
         'note' => 'ملاحظة',
+        'sale_unit' => 'وحدة البيع والمخزون',
+        'purchase_unit' => 'وحدة الشراء',
+        'units_per_purchase' => 'كم :unit في كل :pack؟',
+        'purchase_cost_per' => 'كلفة الشراء (لكل :unit)',
+        'sale_price_per' => 'سعر المبيع (لكل :unit)',
+        'min_stock_threshold_in' => 'الحد الأدنى للمخزون (بال:unit)',
+        'buy_by' => 'الشراء حسب',
+        'quantity_in' => 'الكمية (بال:unit)',
+        'price_mode' => 'طريقة إدخال المبلغ',
+        'price_each' => 'سعر كل :unit',
+    ],
+
+    'sections' => [
+        'units' => 'الوحدات والتعبئة',
+        'units_hint' => 'إذا كانت المادة تُشترى بالعلبة أو الكرتونة وتُباع بالقطعة، فاختر وحدة الشراء وأدخل عدد القطع التي تحتويها.',
+        'prices' => 'الأسعار والحد الأدنى للمخزون',
+        'opening' => 'الكمية المشتراة الآن (اختياري)',
+        'opening_hint' => 'إذا اشتُريت هذه المادة الآن، فأدخل الكمية والمبلغ لتُضاف إلى المخزون عند حفظ المادة. اترك هذا القسم فارغاً إذا لم يتم الشراء بعد.',
+    ],
+
+    'summary' => [
+        'units' => '= :count :unit',
+        'pack_price' => 'سعر ال:pack: :price',
+        'unit_cost' => 'كلفة ال:unit ≈ :price',
+        'total' => 'الإجمالي: :total',
+    ],
+
+    'validation' => [
+        'invalid_units_per_pack' => 'يجب أن يكون عدد القطع في وحدة الشراء 1 أو أكثر',
     ],
 
     'units' => [
@@ -33,6 +62,12 @@ return [
         'kg' => 'كغ',
         'ream' => 'رزمة',
         'meter' => 'متر',
+        'carton' => 'كرتونة',
+        'pack' => 'حزمة',
+        'bag' => 'كيس',
+        'bottle' => 'عبوة',
+        'sheet' => 'ورقة',
+        'gram' => 'غرام',
     ],
 
     'movement_types' => [
@@ -76,11 +111,18 @@ return [
         'stock_status' => 'حالة المخزون',
         'below_threshold' => 'تحت الحد الأدنى',
         'in_stock' => 'متوفر',
-        'out_of_stock' => 'نفذ من المخزون',
+        'out_of_stock' => 'نفد من المخزون',
     ],
 
     'helpers' => [
         'old_currency' => 'بالليرة الجديدة — القيمة بالليرة القديمة = القيمة × 100',
+        'same_as_sale_unit' => 'وحدة البيع نفسها',
+        'pack_summary' => '1 :pack = :count :unit',
+        'no_pack_summary' => 'تُشترى وتُباع بال:unit',
+        'stock_in_sale_unit' => 'يُحسب المخزون والبيع والجرد دائماً بوحدة البيع.',
+        'pack_short' => ':pack (:count :unit)',
+        'pack_cost' => 'كلفة ال:pack ≈ :cost',
+        'units_per_pack_once' => 'إذا كان عدد القطع في هذه الشحنة مختلفاً فعدّله هنا، ولن يتغيّر تعريف المادة.',
         'counted_quantity' => 'أدخل الكمية الفعلية التي تم عدّها أثناء الجرد، وسيسجّل النظام حركة تسوية بالفرق تلقائياً',
     ],
 

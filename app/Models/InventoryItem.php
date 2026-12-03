@@ -23,6 +23,8 @@ class InventoryItem extends Model
 
     protected $casts = [
         'unit' => InventoryUnit::class,
+        'purchase_unit' => InventoryUnit::class,
+        'units_per_purchase' => 'integer',
         'purchase_cost' => 'integer',
         'sale_price' => 'integer',
         'min_stock_threshold' => 'integer',
@@ -64,12 +66,78 @@ class InventoryItem extends Model
         return $this->current_stock <= $this->min_stock_threshold;
     }
 
+    /**
+     * True when the item is bought in a bigger unit than it is sold in
+     * (a box of 30 sold by the piece).
+     */
+    public function hasPurchasePack(): bool
+    {
+        return $this->purchase_unit !== null
+            && $this->purchase_unit !== $this->unit
+            && $this->units_per_purchase > 1;
+    }
+
+    /**
+     * Turn what the user typed on a purchase line into stock units.
+     * This is the only place that converts packs to units, so the purchase
+     * action and warehouse expenses always agree.
+     *
+     * @return array{quantity: int, pack_quantity: ?int, units_per_pack: ?int}
+     *
+     * @throws ValidationException on a count or pack size below 1.
+     */
+    public function purchaseLine(int $count, bool $byPack, ?int $unitsPerPack = null): array
+    {
+        if ($count < 1) {
+            throw ValidationException::withMessages([
+                'quantity' => __('finance.validation.invalid_quantity'),
+            ]);
+        }
+
+        if (! $byPack) {
+            return ['quantity' => $count, 'pack_quantity' => null, 'units_per_pack' => null];
+        }
+
+        $unitsPerPack ??= $this->units_per_purchase;
+
+        if ($unitsPerPack < 1) {
+            throw ValidationException::withMessages([
+                'units_per_pack' => __('inventory.validation.invalid_units_per_pack'),
+            ]);
+        }
+
+        return [
+            'quantity' => $count * $unitsPerPack,
+            'pack_quantity' => $count,
+            'units_per_pack' => $unitsPerPack,
+        ];
+    }
+
+    /**
+     * "2 علبة + 5 قطعة" for a stock in units, or null when the item has no pack.
+     */
+    public function stockInPacks(int $stock): ?string
+    {
+        if (! $this->hasPurchasePack() || $stock < $this->units_per_purchase) {
+            return null;
+        }
+
+        $packs = intdiv($stock, $this->units_per_purchase);
+        $rest = $stock % $this->units_per_purchase;
+
+        $text = $packs.' '.$this->purchase_unit->label();
+
+        return $rest > 0 ? $text.' + '.$rest.' '.$this->unit->label() : $text;
+    }
+
     public function recordPurchase(
         int $quantity,
         int $cost,
         ?string $supplier = null,
         ?string $note = null,
         ?int $userId = null,
+        ?int $packQuantity = null,
+        ?int $unitsPerPack = null,
     ): StockMovement {
         if (LockedMonth::isLocked(now())) {
             throw ValidationException::withMessages([
@@ -77,12 +145,14 @@ class InventoryItem extends Model
             ]);
         }
 
-        return DB::transaction(function () use ($quantity, $cost, $supplier, $note, $userId) {
+        return DB::transaction(function () use ($quantity, $cost, $supplier, $note, $userId, $packQuantity, $unitsPerPack) {
             $movement = $this->movements()->create([
                 'center_id' => $this->center_id,
                 'user_id' => $userId,
                 'type' => StockMovementType::Purchase,
                 'quantity' => $quantity,
+                'pack_quantity' => $packQuantity,
+                'units_per_pack' => $unitsPerPack,
                 'cost' => $cost,
                 'note' => $note,
             ]);
