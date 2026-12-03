@@ -40,14 +40,16 @@ return [
     'sections' => [
         'units' => 'Units & packaging',
         'units_hint' => 'If the item is bought in a box or carton and sold by the piece, pick the purchase unit and enter how many pieces it holds.',
-        'prices' => 'Prices & minimum',
+        'prices' => 'Prices & minimum stock',
+        'opening' => 'Bought now (optional)',
+        'opening_hint' => 'If you are buying this item now, enter the quantity and amount so it is added to stock when the item is saved. Leave this section empty if nothing has been bought yet.',
     ],
 
     'summary' => [
         'units' => '= :count :unit',
-        'pack_price' => ':pack price :price',
+        'pack_price' => ':pack price: :price',
         'unit_cost' => ':unit cost ≈ :price',
-        'total' => 'total :total',
+        'total' => 'total: :total',
     ],
 
     'validation' => [

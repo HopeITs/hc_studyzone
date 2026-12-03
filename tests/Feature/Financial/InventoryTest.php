@@ -172,3 +172,55 @@ it('an item bought in its own unit has no pack', function () {
     expect($item->hasPurchasePack())->toBeFalse()
         ->and($item->stockInPacks(40))->toBeNull();
 });
+
+it('creating an item with boxes bought now records the first purchase', function () {
+    $center = testCenter();
+    $admin = User::factory()->create(['role' => Roles::GeneralAdmin()]);
+    $this->actingAs($admin);
+    Filament\Facades\Filament::setCurrentPanel(Filament\Facades\Filament::getPanel('admin'));
+
+    Livewire\Livewire::test(InventoryItemResource\Pages\CreateInventoryItem::class)
+        ->fillForm([
+            'name' => '3 ب 1',
+            'center_id' => $center->id,
+            'unit' => 'piece',
+            'purchase_unit' => 'box',
+            'units_per_purchase' => 30,
+            'sale_price' => 50,
+            'min_stock_threshold' => 10,
+            'opening_buy_by' => 'pack',
+            'opening_quantity' => 2,
+            'opening_price_mode' => 'each',
+            'opening_cost' => 600,
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $item = InventoryItem::where('name', '3 ب 1')->firstOrFail();
+    $movement = $item->movements()->firstOrFail();
+
+    expect($item->units_per_purchase)->toBe(30)
+        ->and($item->current_stock)->toBe(60)
+        ->and($movement->pack_quantity)->toBe(2)
+        ->and($movement->cost)->toBe(1200)
+        ->and($item->purchase_cost)->toBe(20);
+});
+
+it('creating an item without a bought-now quantity records no movement', function () {
+    $center = testCenter();
+    $admin = User::factory()->create(['role' => Roles::GeneralAdmin()]);
+    $this->actingAs($admin);
+    Filament\Facades\Filament::setCurrentPanel(Filament\Facades\Filament::getPanel('admin'));
+
+    Livewire\Livewire::test(InventoryItemResource\Pages\CreateInventoryItem::class)
+        ->fillForm([
+            'name' => 'شاي',
+            'center_id' => $center->id,
+            'unit' => 'piece',
+            'min_stock_threshold' => 0,
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(InventoryItem::where('name', 'شاي')->firstOrFail()->movements()->count())->toBe(0);
+});

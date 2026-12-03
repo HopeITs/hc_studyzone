@@ -192,7 +192,8 @@ class InventoryItemResource extends Resource
                             ]))
                             ->numeric()
                             ->integer()
-                            ->minValue(2)
+                            // Only when there is a pack: the hidden field keeps 1 otherwise.
+                            ->minValue(fn (Get $get) => static::hasPack($get) ? 2 : null)
                             ->default(1)
                             ->suffix(fn (Get $get) => static::unitLabel($get('unit')))
                             ->required(fn (Get $get) => static::hasPack($get))
@@ -249,6 +250,8 @@ class InventoryItemResource extends Resource
                             ->default(0)
                             ->required(),
                     ])->columns(3),
+
+                static::openingPurchaseSection(),
             ]);
     }
 
@@ -280,14 +283,28 @@ class InventoryItemResource extends Resource
         return $priceMode === 'each' ? $amount * $count : $amount;
     }
 
-    /** "= 60 قطعة · سعر العلبة 1,000 · كلفة القطعة ≈ 33 · الإجمالي 2,000" */
+    /** Summary for the purchase window, read from its own fields. */
     public static function purchaseSummary(Get $get, InventoryItem $item): string
     {
-        $count = max(0, (int) $get('quantity'));
         $byPack = static::buysByPack($get, $item);
-        $perPack = $byPack ? max(1, (int) $get('units_per_pack')) : 1;
+
+        return static::purchaseSummaryText(
+            $item,
+            (int) $get('quantity'),
+            $byPack,
+            $byPack ? (int) $get('units_per_pack') : 1,
+            (int) $get('cost'),
+            $get('price_mode') ?? 'total',
+        );
+    }
+
+    /** "= 60 قطعة · سعر العلبة: 1,000 · كلفة القطعة ≈ 33 · الإجمالي: 2,000" */
+    public static function purchaseSummaryText(InventoryItem $item, int $count, bool $byPack, int $perPack, int $amount, string $priceMode): string
+    {
+        $count = max(0, $count);
+        $perPack = $byPack ? max(1, $perPack) : 1;
         $units = $count * $perPack;
-        $total = static::purchaseTotal((int) $get('cost'), $count, $get('price_mode') ?? 'total');
+        $total = static::purchaseTotal($amount, $count, $priceMode);
 
         $parts = [__('inventory.summary.units', ['count' => number_format($units), 'unit' => $item->unit->label()])];
 
@@ -307,6 +324,234 @@ class InventoryItemResource extends Resource
         }
 
         return implode(' · ', $parts);
+    }
+
+    /**
+     * An unsaved item built from the create form, so the "bought now" section
+     * can reuse the same pack logic and summary as the purchase window.
+     */
+    protected static function draftItem(Get $get): InventoryItem
+    {
+        $hasPack = static::hasPack($get);
+
+        return new InventoryItem([
+            'unit' => static::unitValue($get('unit')) ?? InventoryUnit::default()->value,
+            'purchase_unit' => $hasPack ? static::unitValue($get('purchase_unit')) : null,
+            'units_per_purchase' => $hasPack ? max(1, (int) $get('units_per_purchase')) : 1,
+        ]);
+    }
+
+    protected static function openingByPack(Get $get): bool
+    {
+        return static::draftItem($get)->hasPurchasePack() && ($get('opening_buy_by') ?? 'pack') === 'pack';
+    }
+
+    protected static function openingUnitLabel(Get $get): string
+    {
+        $item = static::draftItem($get);
+
+        return static::openingByPack($get) ? $item->purchase_unit->label() : $item->unit->label();
+    }
+
+    /** Create page only: record the first purchase together with the new item. */
+    protected static function openingPurchaseSection(): Section
+    {
+        return Section::make(__('inventory.sections.opening'))
+            ->description(__('inventory.sections.opening_hint'))
+            ->visibleOn('create')
+            ->schema([
+                ToggleButtons::make('opening_buy_by')
+                    ->label(__('inventory.fields.buy_by'))
+                    ->options(function (Get $get): array {
+                        $item = static::draftItem($get);
+
+                        return $item->hasPurchasePack() ? [
+                            'pack' => __('inventory.helpers.pack_short', [
+                                'pack' => $item->purchase_unit->label(),
+                                'count' => $item->units_per_purchase,
+                                'unit' => $item->unit->label(),
+                            ]),
+                            'unit' => $item->unit->label(),
+                        ] : [];
+                    })
+                    ->default('pack')
+                    ->inline()
+                    ->live()
+                    ->visible(fn (Get $get) => static::draftItem($get)->hasPurchasePack())
+                    ->columnSpanFull(),
+
+                TextInput::make('opening_quantity')
+                    ->label(fn (Get $get) => __('inventory.fields.quantity_in', ['unit' => static::openingUnitLabel($get)]))
+                    ->numeric()
+                    ->integer()
+                    ->minValue(1)
+                    ->live(debounce: 400),
+
+                ToggleButtons::make('opening_price_mode')
+                    ->label(__('inventory.fields.price_mode'))
+                    ->options(fn (Get $get) => [
+                        'total' => __('inventory.fields.total_cost'),
+                        'each' => __('inventory.fields.price_each', ['unit' => static::openingUnitLabel($get)]),
+                    ])
+                    ->default('total')
+                    ->inline()
+                    ->live(),
+
+                TextInput::make('opening_cost')
+                    ->label(fn (Get $get) => $get('opening_price_mode') === 'each'
+                        ? __('inventory.fields.price_each', ['unit' => static::openingUnitLabel($get)])
+                        : __('inventory.fields.total_cost'))
+                    ->numeric()
+                    ->integer()
+                    ->minValue(0)
+                    ->suffix('SYP')
+                    ->live(debounce: 400)
+                    ->required(fn (Get $get) => (int) $get('opening_quantity') > 0),
+
+                Callout::make(function (Get $get): string {
+                    $item = static::draftItem($get);
+
+                    return static::purchaseSummaryText(
+                        $item,
+                        (int) $get('opening_quantity'),
+                        static::openingByPack($get),
+                        $item->units_per_purchase,
+                        (int) $get('opening_cost'),
+                        $get('opening_price_mode') ?? 'total',
+                    );
+                })
+                    ->info()
+                    ->visible(fn (Get $get) => (int) $get('opening_quantity') > 0)
+                    ->columnSpanFull(),
+            ])->columns(3);
+    }
+
+    public static function canManageStock(): bool
+    {
+        return in_array(Auth::user()?->role, [Roles::GeneralAdmin(), Roles::CenterAdmin()], true);
+    }
+
+    /** The «إضافة شراء» window: on each table row and on the item's edit page. */
+    public static function purchaseAction(): Action
+    {
+        return Action::make('addPurchase')
+            ->label(__('inventory.actions.add_purchase'))
+            ->icon('heroicon-o-arrow-down-tray')
+            ->color('success')
+            ->visible(fn () => static::canManageStock())
+            ->modalHeading(__('inventory.actions.add_purchase'))
+            ->modalDescription(fn (InventoryItem $record) => $record->name)
+            ->schema(fn (InventoryItem $record) => [
+                ToggleButtons::make('buy_by')
+                    ->label(__('inventory.fields.buy_by'))
+                    ->options([
+                        'pack' => __('inventory.helpers.pack_short', [
+                            'pack' => $record->purchase_unit?->label(),
+                            'count' => $record->units_per_purchase,
+                            'unit' => $record->unit->label(),
+                        ]),
+                        'unit' => $record->unit->label(),
+                    ])
+                    ->default('pack')
+                    ->inline()
+                    ->live()
+                    ->visible($record->hasPurchasePack()),
+
+                TextInput::make('quantity')
+                    ->label(fn (Get $get) => __('inventory.fields.quantity_in', [
+                        'unit' => static::buysByPack($get, $record) ? $record->purchase_unit->label() : $record->unit->label(),
+                    ]))
+                    ->numeric()
+                    ->integer()
+                    ->minValue(1)
+                    ->live(debounce: 400)
+                    ->required(),
+
+                TextInput::make('units_per_pack')
+                    ->label(__('inventory.fields.units_per_purchase', [
+                        'unit' => $record->unit->label(),
+                        'pack' => $record->purchase_unit?->label(),
+                    ]))
+                    ->numeric()
+                    ->integer()
+                    ->minValue(1)
+                    ->default($record->units_per_purchase)
+                    ->suffix($record->unit->label())
+                    ->helperText(__('inventory.helpers.units_per_pack_once'))
+                    ->live(debounce: 400)
+                    ->visible(fn (Get $get) => static::buysByPack($get, $record))
+                    ->required(fn (Get $get) => static::buysByPack($get, $record)),
+
+                ToggleButtons::make('price_mode')
+                    ->label(__('inventory.fields.price_mode'))
+                    ->options(fn (Get $get) => [
+                        'total' => __('inventory.fields.total_cost'),
+                        'each' => __('inventory.fields.price_each', [
+                            'unit' => static::buysByPack($get, $record) ? $record->purchase_unit->label() : $record->unit->label(),
+                        ]),
+                    ])
+                    ->default('total')
+                    ->inline()
+                    ->live(),
+
+                TextInput::make('cost')
+                    ->label(fn (Get $get) => $get('price_mode') === 'each'
+                        ? __('inventory.fields.price_each', [
+                            'unit' => static::buysByPack($get, $record) ? $record->purchase_unit->label() : $record->unit->label(),
+                        ])
+                        : __('inventory.fields.total_cost'))
+                    ->numeric()
+                    ->integer()
+                    ->minValue(0)
+                    ->suffix('SYP')
+                    ->helperText(__('inventory.helpers.old_currency'))
+                    ->live(debounce: 400)
+                    ->required(),
+
+                Callout::make(fn (Get $get) => static::purchaseSummary($get, $record))
+                    ->info()
+                    ->visible(fn (Get $get) => (int) $get('quantity') > 0),
+
+                TextInput::make('supplier')
+                    ->label(__('inventory.fields.supplier'))
+                    ->maxLength(255)
+                    ->default($record->supplier),
+
+                Textarea::make('note')
+                    ->label(__('inventory.fields.note'))
+                    ->maxLength(500),
+            ])
+            ->action(function (array $data, InventoryItem $record, Action $action): void {
+                try {
+                    $line = $record->purchaseLine(
+                        count: (int) $data['quantity'],
+                        byPack: $record->hasPurchasePack() && ($data['buy_by'] ?? 'pack') === 'pack',
+                        unitsPerPack: isset($data['units_per_pack']) ? (int) $data['units_per_pack'] : null,
+                    );
+
+                    $record->recordPurchase(
+                        quantity: $line['quantity'],
+                        cost: static::purchaseTotal((int) $data['cost'], (int) $data['quantity'], $data['price_mode'] ?? 'total'),
+                        supplier: $data['supplier'] ?? null,
+                        note: $data['note'] ?? null,
+                        userId: Auth::id(),
+                        packQuantity: $line['pack_quantity'],
+                        unitsPerPack: $line['units_per_pack'],
+                    );
+                } catch (ValidationException $e) {
+                    Notification::make()
+                        ->danger()
+                        ->title(collect($e->errors())->flatten()->first())
+                        ->send();
+
+                    $action->halt();
+                }
+
+                Notification::make()
+                    ->success()
+                    ->title(__('inventory.messages.purchase_recorded'))
+                    ->send();
+            });
     }
 
     protected static function hasPack(Get $get): bool
@@ -470,124 +715,7 @@ class InventoryItemResource extends Resource
                     ->columnSpan(1),
             ])
             ->recordActions([
-                Action::make('addPurchase')
-                    ->label(__('inventory.actions.add_purchase'))
-                    ->icon('heroicon-o-arrow-down-tray')
-                    ->color('success')
-                    ->visible(fn () => $canManage)
-                    ->modalHeading(__('inventory.actions.add_purchase'))
-                    ->modalDescription(fn (InventoryItem $record) => $record->name)
-                    ->schema(fn (InventoryItem $record) => [
-                        ToggleButtons::make('buy_by')
-                            ->label(__('inventory.fields.buy_by'))
-                            ->options([
-                                'pack' => __('inventory.helpers.pack_short', [
-                                    'pack' => $record->purchase_unit?->label(),
-                                    'count' => $record->units_per_purchase,
-                                    'unit' => $record->unit->label(),
-                                ]),
-                                'unit' => $record->unit->label(),
-                            ])
-                            ->default('pack')
-                            ->inline()
-                            ->live()
-                            ->visible($record->hasPurchasePack()),
-
-                        TextInput::make('quantity')
-                            ->label(fn (Get $get) => __('inventory.fields.quantity_in', [
-                                'unit' => static::buysByPack($get, $record) ? $record->purchase_unit->label() : $record->unit->label(),
-                            ]))
-                            ->numeric()
-                            ->integer()
-                            ->minValue(1)
-                            ->live(debounce: 400)
-                            ->required(),
-
-                        TextInput::make('units_per_pack')
-                            ->label(__('inventory.fields.units_per_purchase', [
-                                'unit' => $record->unit->label(),
-                                'pack' => $record->purchase_unit?->label(),
-                            ]))
-                            ->numeric()
-                            ->integer()
-                            ->minValue(1)
-                            ->default($record->units_per_purchase)
-                            ->suffix($record->unit->label())
-                            ->helperText(__('inventory.helpers.units_per_pack_once'))
-                            ->live(debounce: 400)
-                            ->visible(fn (Get $get) => static::buysByPack($get, $record))
-                            ->required(fn (Get $get) => static::buysByPack($get, $record)),
-
-                        ToggleButtons::make('price_mode')
-                            ->label(__('inventory.fields.price_mode'))
-                            ->options(fn (Get $get) => [
-                                'total' => __('inventory.fields.total_cost'),
-                                'each' => __('inventory.fields.price_each', [
-                                    'unit' => static::buysByPack($get, $record) ? $record->purchase_unit->label() : $record->unit->label(),
-                                ]),
-                            ])
-                            ->default('total')
-                            ->inline()
-                            ->live(),
-
-                        TextInput::make('cost')
-                            ->label(fn (Get $get) => $get('price_mode') === 'each'
-                                ? __('inventory.fields.price_each', [
-                                    'unit' => static::buysByPack($get, $record) ? $record->purchase_unit->label() : $record->unit->label(),
-                                ])
-                                : __('inventory.fields.total_cost'))
-                            ->numeric()
-                            ->integer()
-                            ->minValue(0)
-                            ->suffix('SYP')
-                            ->helperText(__('inventory.helpers.old_currency'))
-                            ->live(debounce: 400)
-                            ->required(),
-
-                        Callout::make(fn (Get $get) => static::purchaseSummary($get, $record))
-                            ->info()
-                            ->visible(fn (Get $get) => (int) $get('quantity') > 0),
-
-                        TextInput::make('supplier')
-                            ->label(__('inventory.fields.supplier'))
-                            ->maxLength(255)
-                            ->default($record->supplier),
-
-                        Textarea::make('note')
-                            ->label(__('inventory.fields.note'))
-                            ->maxLength(500),
-                    ])
-                    ->action(function (array $data, InventoryItem $record): void {
-                        try {
-                            $line = $record->purchaseLine(
-                                count: (int) $data['quantity'],
-                                byPack: $record->hasPurchasePack() && ($data['buy_by'] ?? 'pack') === 'pack',
-                                unitsPerPack: isset($data['units_per_pack']) ? (int) $data['units_per_pack'] : null,
-                            );
-
-                            $record->recordPurchase(
-                                quantity: $line['quantity'],
-                                cost: static::purchaseTotal((int) $data['cost'], (int) $data['quantity'], $data['price_mode'] ?? 'total'),
-                                supplier: $data['supplier'] ?? null,
-                                note: $data['note'] ?? null,
-                                userId: Auth::id(),
-                                packQuantity: $line['pack_quantity'],
-                                unitsPerPack: $line['units_per_pack'],
-                            );
-                        } catch (ValidationException $e) {
-                            Notification::make()
-                                ->danger()
-                                ->title(collect($e->errors())->flatten()->first())
-                                ->send();
-
-                            return;
-                        }
-
-                        Notification::make()
-                            ->success()
-                            ->title(__('inventory.messages.purchase_recorded'))
-                            ->send();
-                    }),
+                static::purchaseAction(),
 
                 Action::make('adjustStock')
                     ->label(__('inventory.actions.adjustment'))
