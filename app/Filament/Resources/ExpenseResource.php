@@ -23,6 +23,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
@@ -183,24 +184,68 @@ class ExpenseResource extends Resource
                                             ->all();
                                     })
                                     ->searchable()
-                                    ->required(),
+                                    ->required()
+                                    ->live()
+                                    ->afterStateUpdated(function ($state, Set $set): void {
+                                        $item = static::warehouseItem($state);
+                                        $set('buy_by', $item?->hasPurchasePack() ? 'pack' : 'unit');
+                                        $set('units_per_pack', $item?->units_per_purchase ?? 1);
+                                    })
+                                    ->columnSpan(2),
+
+                                ToggleButtons::make('buy_by')
+                                    ->label(__('inventory.fields.buy_by'))
+                                    ->options(function (Get $get): array {
+                                        $item = static::warehouseItem($get('inventory_item_id'));
+
+                                        return $item?->hasPurchasePack() ? [
+                                            'pack' => $item->purchase_unit->label(),
+                                            'unit' => $item->unit->label(),
+                                        ] : [];
+                                    })
+                                    ->default('unit')
+                                    ->inline()
+                                    ->live()
+                                    ->visible(fn (Get $get): bool => (bool) static::warehouseItem($get('inventory_item_id'))?->hasPurchasePack())
+                                    ->dehydratedWhenHidden()
+                                    ->columnSpan(2),
 
                                 TextInput::make('quantity')
-                                    ->label(__('finance.labels.quantity'))
+                                    ->label(fn (Get $get): string => ($unit = static::warehouseLineUnit($get)) !== null
+                                        ? __('inventory.fields.quantity_in', ['unit' => $unit])
+                                        : __('finance.labels.quantity'))
                                     ->numeric()
                                     ->integer()
                                     ->minValue(1)
+                                    ->live(debounce: 400)
+                                    ->helperText(fn (Get $get): ?string => static::warehouseLineUnitsHint($get))
                                     ->required(),
 
+                                TextInput::make('units_per_pack')
+                                    ->label(function (Get $get): string {
+                                        $item = static::warehouseItem($get('inventory_item_id'));
+
+                                        return __('inventory.fields.units_per_purchase', [
+                                            'unit' => $item?->unit->label(),
+                                            'pack' => $item?->purchase_unit?->label(),
+                                        ]);
+                                    })
+                                    ->numeric()
+                                    ->integer()
+                                    ->minValue(1)
+                                    ->live(debounce: 400)
+                                    ->visible(fn (Get $get): bool => static::warehouseLineByPack($get))
+                                    ->required(fn (Get $get): bool => static::warehouseLineByPack($get)),
+
                                 TextInput::make('cost')
-                                    ->label(__('finance.labels.cost'))
+                                    ->label(__('inventory.fields.total_cost'))
                                     ->numeric()
                                     ->integer()
                                     ->minValue(0)
                                     ->suffix('SYP')
                                     ->required(),
                             ])
-                            ->columns(3),
+                            ->columns(4),
                     ]),
             ]);
     }
@@ -334,6 +379,52 @@ class ExpenseResource extends Resource
         return collect(ExpenseType::cases())
             ->mapWithKeys(fn (ExpenseType $type) => [$type->value => __('finance.expense_types.'.$type->value)])
             ->all();
+    }
+
+    /** @var array<int, InventoryItem|null> per-request cache for the repeater's live closures */
+    protected static array $warehouseItemCache = [];
+
+    protected static function warehouseItem(mixed $id): ?InventoryItem
+    {
+        $id = (int) $id;
+
+        if ($id <= 0) {
+            return null;
+        }
+
+        return static::$warehouseItemCache[$id] ??= InventoryItem::query()->find($id);
+    }
+
+    protected static function warehouseLineByPack(Get $get): bool
+    {
+        return (bool) static::warehouseItem($get('inventory_item_id'))?->hasPurchasePack()
+            && $get('buy_by') === 'pack';
+    }
+
+    protected static function warehouseLineUnit(Get $get): ?string
+    {
+        $item = static::warehouseItem($get('inventory_item_id'));
+
+        if ($item === null) {
+            return null;
+        }
+
+        return static::warehouseLineByPack($get) ? $item->purchase_unit->label() : $item->unit->label();
+    }
+
+    /** "= 60 قطعة" under the quantity when buying by the pack. */
+    protected static function warehouseLineUnitsHint(Get $get): ?string
+    {
+        if (! static::warehouseLineByPack($get) || (int) $get('quantity') < 1) {
+            return null;
+        }
+
+        $item = static::warehouseItem($get('inventory_item_id'));
+
+        return __('inventory.summary.units', [
+            'count' => number_format((int) $get('quantity') * max(1, (int) $get('units_per_pack'))),
+            'unit' => $item->unit->label(),
+        ]);
     }
 
     public static function getPages(): array

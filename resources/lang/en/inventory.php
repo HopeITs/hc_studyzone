@@ -25,6 +25,33 @@ return [
         'user' => 'User',
         'invoice' => 'Invoice',
         'note' => 'Note',
+        'sale_unit' => 'Sale & stock unit',
+        'purchase_unit' => 'Purchase unit',
+        'units_per_purchase' => 'How many :unit in each :pack?',
+        'purchase_cost_per' => 'Purchase cost (per :unit)',
+        'sale_price_per' => 'Sale price (per :unit)',
+        'min_stock_threshold_in' => 'Minimum stock (:unit)',
+        'buy_by' => 'Bought by',
+        'quantity_in' => 'Quantity (:unit)',
+        'price_mode' => 'Amount to enter',
+        'price_each' => 'Price per :unit',
+    ],
+
+    'sections' => [
+        'units' => 'Units & packaging',
+        'units_hint' => 'If the item is bought in a box or carton and sold by the piece, pick the purchase unit and enter how many pieces it holds.',
+        'prices' => 'Prices & minimum',
+    ],
+
+    'summary' => [
+        'units' => '= :count :unit',
+        'pack_price' => ':pack price :price',
+        'unit_cost' => ':unit cost ≈ :price',
+        'total' => 'total :total',
+    ],
+
+    'validation' => [
+        'invalid_units_per_pack' => 'Units per purchase pack must be 1 or more',
     ],
 
     'units' => [
@@ -33,6 +60,12 @@ return [
         'kg' => 'Kilogram',
         'ream' => 'Ream',
         'meter' => 'Meter',
+        'carton' => 'Carton',
+        'pack' => 'Pack',
+        'bag' => 'Bag',
+        'bottle' => 'Bottle',
+        'sheet' => 'Sheet',
+        'gram' => 'Gram',
     ],
 
     'movement_types' => [
@@ -81,6 +114,13 @@ return [
 
     'helpers' => [
         'old_currency' => 'In new SYP — old currency value = value × 100',
+        'same_as_sale_unit' => 'Same as sale unit',
+        'pack_summary' => 'One :pack = :count :unit',
+        'no_pack_summary' => 'Bought and sold by the :unit',
+        'stock_in_sale_unit' => 'Stock, sales and stock counts are always in the sale unit.',
+        'pack_short' => ':pack (:count :unit)',
+        'pack_cost' => ':pack cost ≈ :cost',
+        'units_per_pack_once' => 'If this delivery holds a different count, change it here — the item itself is not changed',
         'counted_quantity' => 'Enter the actual quantity counted during the stock take; the system records an adjustment movement for the difference automatically',
     ],
 

@@ -42,6 +42,10 @@ class MovementsRelationManager extends RelationManager
 
                 TextColumn::make('quantity')
                     ->label(__('inventory.fields.quantity'))
+                    // A purchase entered by the pack: "2 علبة × 30"
+                    ->description(fn ($record) => $record->pack_quantity !== null
+                        ? $record->pack_quantity.' '.($this->getOwnerRecord()->purchase_unit?->label() ?? '').' × '.$record->units_per_pack
+                        : null)
                     ->sortable(),
 
                 TextColumn::make('cost')
