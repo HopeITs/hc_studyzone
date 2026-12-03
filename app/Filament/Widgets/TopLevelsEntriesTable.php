@@ -2,25 +2,24 @@
 
 namespace App\Filament\Widgets;
 
-use Filament\Actions\Action;
-use App\Enums\Gender;
+use App\Enums\UserPermission;
+use App\Exports\TopLevelsByEntriesExport;
 use App\Models\StudentEducation;
-use Carbon\Carbon;
+use Filament\Actions\Action;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\TableWidget;
 use Illuminate\Database\Eloquent\Builder;
-use Maatwebsite\Excel\Facades\Excel;
-use App\Exports\TopLevelsByEntriesExport;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Database\Eloquent\Model;
+use Maatwebsite\Excel\Facades\Excel;
 
 class TopLevelsEntriesTable extends TableWidget
 {
     use InteractsWithPageFilters;
 
     protected static ?int $sort = 8;
+
     protected static ?string $heading = null;
 
     public function getTableHeading(): string
@@ -44,7 +43,7 @@ class TopLevelsEntriesTable extends TableWidget
             ->query($this->getQuery())
             ->columns([
                 TextColumn::make('level')
-                    ->formatStateUsing(fn($state) => __("general.edu-levels.{$state}"))
+                    ->formatStateUsing(fn ($state) => __("general.edu-levels.{$state}"))
                     ->label(__('general.labels.level')),
                 TextColumn::make('total')->label(__('general.labels.total_entries')),
                 TextColumn::make('males')->label(__('general.labels.males')),
@@ -54,12 +53,13 @@ class TopLevelsEntriesTable extends TableWidget
             ->paginated(false)
             ->headerActions([
                 Action::make('export')
+                    ->visible(fn (): bool => (bool) auth()->user()?->hasPermission(UserPermission::ExportDashboardStats))
                     ->label(__('general.labels.export_to_excel'))
                     ->color('success')
                     ->icon('heroicon-o-document-arrow-down')
                     ->action(function () {
                         return Excel::download(
-                            new TopLevelsByEntriesExport($this->pageFilters), 
+                            new TopLevelsByEntriesExport($this->pageFilters),
                             'top_levels_by_entries.xlsx'
                         );
                     }),
@@ -70,11 +70,11 @@ class TopLevelsEntriesTable extends TableWidget
     {
         $startDate = $this->pageFilters['startDate'] ?? now()->startOfYear()->toDateTimeString();
         $endDate = $this->pageFilters['endDate'] ?? now()->toDateTimeString();
-        $cityIds = isset($this->pageFilters['city']) ? implode(',', (array)$this->pageFilters['city']) : null;
-        $centerIds = isset($this->pageFilters['center']) ? implode(',', (array)$this->pageFilters['center']) : null;
+        $cityIds = isset($this->pageFilters['city']) ? implode(',', (array) $this->pageFilters['city']) : null;
+        $centerIds = isset($this->pageFilters['center']) ? implode(',', (array) $this->pageFilters['center']) : null;
 
-        $cityCondition = $cityIds ? "AND s.street_id IN (SELECT id FROM hcsz_streets WHERE city_id IN ($cityIds))" : "";
-        $centerCondition = $centerIds ? "AND sen.center_id IN ($centerIds)" : "";
+        $cityCondition = $cityIds ? "AND s.street_id IN (SELECT id FROM hcsz_streets WHERE city_id IN ($cityIds))" : '';
+        $centerCondition = $centerIds ? "AND sen.center_id IN ($centerIds)" : '';
 
         $rawSql = "
             SELECT 

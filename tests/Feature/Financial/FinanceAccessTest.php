@@ -2,8 +2,10 @@
 
 use App\Enums\ExpenseType;
 use App\Enums\Roles;
+use App\Enums\UserPermission;
 use App\Filament\Pages\FinancialReport;
 use App\Filament\Pages\PointOfSale;
+use App\Filament\Pages\UserPermissions;
 use App\Filament\Resources\CashShiftResource;
 use App\Filament\Resources\ExpenseResource;
 use App\Filament\Resources\ExpenseResource\Pages\CreateExpense;
@@ -17,6 +19,7 @@ use App\Models\Center;
 use App\Models\Expense;
 use App\Models\InventoryItem;
 use App\Models\Invoice;
+use App\Models\StockMovement;
 use App\Models\User;
 use App\Support\FinanceAccess;
 use Filament\Facades\Filament;
@@ -34,11 +37,66 @@ function userWithRole(Roles $role): User
 }
 
 dataset('roles without finance access', [
-    'center admin' => [Roles::CenterAdmin],
-    'cashier' => [Roles::Cashier],
     'meal admin' => [Roles::MealAdmin],
     'observer' => [Roles::Observer],
 ]);
+
+it('lets a general administrator grant scoped point of sale access from the permissions editor', function (): void {
+    $manager = userWithRole(Roles::CityAdmin);
+    $foreignCenter = testCenter();
+    $this->actingAs($manager);
+    expect(PointOfSale::canAccess())->toBeFalse();
+
+    $this->actingAs(userWithRole(Roles::GeneralAdmin));
+    Livewire::test(UserPermissions::class)
+        ->call('selectUser', $manager->getKey())
+        ->call('toggle', 'open_point_of_sale')
+        ->call('toggle', 'print_invoice')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $this->actingAs($manager->fresh());
+    expect(PointOfSale::canAccess())->toBeTrue()
+        ->and(FinanceAccess::permits(UserPermission::CollectInvoice))->toBeFalse();
+
+    $invoice = Invoice::factory()->create(['center_id' => $manager->center_id]);
+    $foreignInvoice = Invoice::factory()->create(['center_id' => $foreignCenter->id]);
+    expect(InvoiceResource::canView($invoice))->toBeTrue()
+        ->and(InvoiceResource::canView($foreignInvoice))->toBeFalse();
+    $this->get(route('pos.invoice.print', $invoice))->assertForbidden();
+
+    Livewire::test(PointOfSale::class)
+        ->set('centerId', $foreignCenter->id)
+        ->assertDontSee($foreignCenter->name)
+        ->call('collect')
+        ->assertForbidden();
+
+    $this->actingAs(userWithRole(Roles::GeneralAdmin));
+    Livewire::test(UserPermissions::class)
+        ->call('selectUser', $manager->getKey())
+        ->call('applyPreset', 'inherit')
+        ->call('toggle', 'open_point_of_sale')
+        ->call('toggle', 'save_unpaid_invoice')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $item = InventoryItem::factory()->create(['center_id' => $manager->center_id, 'sale_price' => 100]);
+    StockMovement::factory()->create([
+        'center_id' => $manager->center_id,
+        'inventory_item_id' => $item->id,
+        'quantity' => 3,
+    ]);
+    $this->actingAs($manager->fresh());
+    Livewire::test(PointOfSale::class)
+        ->set('centerId', $manager->center_id)
+        ->call('addToCart', 'i-'.$item->id)
+        ->call('saveUnpaid')
+        ->assertActionMounted('confirmNoEntry')
+        ->call('callMountedAction')
+        ->assertHasNoErrors();
+
+    expect(Invoice::query()->where('center_id', $manager->center_id)->count())->toBe(2);
+});
 
 it('lets the general admin through the finance gate', function () {
     expect(FinanceAccess::allowed(userWithRole(Roles::GeneralAdmin)))->toBeTrue();
@@ -90,6 +148,69 @@ it('refuses invoice print and shift print routes to roles without finance access
         ->get(route('cash-shifts.print', $shift))
         ->assertForbidden();
 })->with('roles without finance access');
+
+it('lets a center admin sell, run shifts and stock their own center only', function () {
+    $own = testCenter();
+    $sibling = Center::factory()->create(['city_id' => $own->city_id]);
+    $manager = User::factory()->create(['role' => Roles::CenterAdmin(), 'city_id' => $own->city_id, 'center_id' => $own->id]);
+    $this->actingAs($manager);
+
+    expect(FinanceAccess::allowed())->toBeTrue()
+        ->and(PointOfSale::canAccess())->toBeTrue()
+        ->and(InvoiceResource::canViewAny())->toBeTrue()
+        ->and(CashShiftResource::canViewAny())->toBeTrue()
+        ->and(InventoryItemResource::canCreate())->toBeTrue()
+        ->and(FinanceAccess::permits(UserPermission::OpenShift))->toBeTrue()
+        ->and(FinanceAccess::permits(UserPermission::CloseShift))->toBeTrue()
+        ->and(FinanceAccess::permits(UserPermission::RecordInventoryPurchase))->toBeTrue()
+        ->and(FinanceAccess::permits(UserPermission::CancelInvoice))->toBeFalse()
+        ->and(ExpenseResource::canViewAny())->toBeFalse()
+        ->and(FinanceAccess::centerQuery($manager)->pluck('id')->all())->toBe([$own->id])
+        ->and(FinanceAccess::canUseCenter($manager, $sibling->id))->toBeFalse();
+
+    $invoice = Invoice::factory()->create(['center_id' => $own->id]);
+    $siblingInvoice = Invoice::factory()->create(['center_id' => $sibling->id]);
+
+    expect(InvoiceResource::getEloquentQuery()->pluck('id')->all())->toBe([$invoice->id])
+        ->and(InvoiceResource::canView($siblingInvoice))->toBeFalse();
+    $this->get(route('pos.invoice.print', $invoice))->assertOk();
+    $this->get(route('pos.invoice.print', $siblingInvoice))->assertForbidden();
+
+    $item = InventoryItem::factory()->create(['center_id' => $own->id, 'sale_price' => 100]);
+    StockMovement::factory()->create(['center_id' => $own->id, 'inventory_item_id' => $item->id, 'quantity' => 3]);
+    openShift($own);
+
+    // The client-writable centerId is ignored: the sale lands in the manager's center.
+    Livewire::test(PointOfSale::class)
+        ->set('centerId', $sibling->id)
+        ->assertDontSee($sibling->name)
+        ->call('addToCart', 'i-'.$item->id)
+        ->call('saveUnpaid')
+        ->assertActionMounted('confirmNoEntry')
+        ->call('callMountedAction')
+        ->assertHasNoErrors();
+
+    expect(Invoice::query()->where('center_id', $own->id)->count())->toBe(2)
+        ->and(Invoice::query()->where('center_id', $sibling->id)->count())->toBe(1);
+});
+
+it('lets a cashier sell and run shifts at their own center only', function () {
+    $own = testCenter();
+    $other = testCenter();
+    $cashier = User::factory()->create(['role' => Roles::Cashier(), 'city_id' => $own->city_id, 'center_id' => $own->id]);
+    $this->actingAs($cashier);
+
+    expect(PointOfSale::canAccess())->toBeTrue()
+        ->and(FinanceAccess::permits(UserPermission::OpenShift))->toBeTrue()
+        ->and(FinanceAccess::permits(UserPermission::CancelInvoice))->toBeFalse()
+        ->and(InventoryItemResource::canCreate())->toBeFalse()
+        ->and(FinanceAccess::centerQuery($cashier)->pluck('id')->all())->toBe([$own->id])
+        ->and(FinanceAccess::canUseCenter($cashier, $other->id))->toBeFalse();
+
+    $foreignInvoice = Invoice::factory()->create(['center_id' => $other->id]);
+    expect(InvoiceResource::canView($foreignInvoice))->toBeFalse();
+    $this->get(route('pos.invoice.print', $foreignInvoice))->assertForbidden();
+});
 
 it('lets the general admin print an invoice', function () {
     $admin = userWithRole(Roles::GeneralAdmin);

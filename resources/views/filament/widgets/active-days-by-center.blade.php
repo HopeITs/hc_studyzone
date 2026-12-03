@@ -3,8 +3,10 @@
         <div class="flex justify-between mb-4">
             <h1 class="font-bold">{{ __('general.labels.active_days_per_center') }}</h1>
 
-            <a class="p-2 bg-primary-500 rounded-md dark:text-white font-bold  text-xs"
-               href="{{route('active-days-export',['from' => $from, 'to'=> $to])}}">{{ __('general.labels.export_to_excel') }}</a>
+            @if($canExport)
+                <a class="p-2 bg-primary-500 rounded-md dark:text-white font-bold  text-xs"
+                   href="{{route('active-days-export',['from' => $from, 'to'=> $to])}}">{{ __('general.labels.export_to_excel') }}</a>
+            @endif
         </div>
 
         <table class="table-auto w-full text-sm">

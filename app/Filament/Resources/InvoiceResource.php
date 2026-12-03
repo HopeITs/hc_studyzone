@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Enums\InvoiceStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\Roles;
+use App\Enums\UserPermission;
 use App\Filament\Resources\InvoiceResource\Pages\CreateInvoice;
 use App\Filament\Resources\InvoiceResource\Pages\EditInvoice;
 use App\Filament\Resources\InvoiceResource\Pages\ListInvoices;
@@ -378,8 +379,6 @@ class InvoiceResource extends Resource
         $user = Auth::user();
         $isGeneralAdmin = $user->role === Roles::GeneralAdmin();
         $isCenterAdmin = $user->role === Roles::CenterAdmin();
-        // Cashiers collect too — but never cancel (that stays GeneralAdmin-only).
-        $canCollect = $isGeneralAdmin || $isCenterAdmin || $user->role === Roles::Cashier();
 
         return $table
             ->defaultSort('created_at', 'desc')
@@ -478,7 +477,9 @@ class InvoiceResource extends Resource
                     ->color('success')
                     ->requiresConfirmation()
                     ->modalDescription(__('invoices.messages.collect_confirm'))
-                    ->visible(fn (Invoice $record): bool => $canCollect
+                    ->authorize(fn (Invoice $record): bool => static::canView($record)
+                        && FinanceAccess::permits(UserPermission::CollectInvoice, $record))
+                    ->visible(fn (Invoice $record): bool => FinanceAccess::permits(UserPermission::CollectInvoice, $record)
                         && $record->status === InvoiceStatus::Unpaid
                         && ! LockedMonth::isLocked(now())
                         && ! LockedMonth::isLocked($record->created_at))
@@ -505,7 +506,9 @@ class InvoiceResource extends Resource
                     ->color('danger')
                     ->requiresConfirmation()
                     ->modalDescription(__('invoices.messages.cancel_confirm'))
-                    ->visible(fn (Invoice $record): bool => $isGeneralAdmin
+                    ->authorize(fn (Invoice $record): bool => static::canView($record)
+                        && FinanceAccess::permits(UserPermission::CancelInvoice, $record))
+                    ->visible(fn (Invoice $record): bool => FinanceAccess::permits(UserPermission::CancelInvoice, $record)
                         && $record->status !== InvoiceStatus::Cancelled
                         && ! LockedMonth::isLocked(now())
                         && ! LockedMonth::isLocked($record->created_at))
@@ -528,7 +531,7 @@ class InvoiceResource extends Resource
 
                 EditAction::make()
                     ->label(__('invoices.actions.edit'))
-                    ->visible(fn (Invoice $record): bool => static::canEdit($record)),
+                    ->authorize(fn (Invoice $record): bool => static::canEdit($record)),
             ])
             ->toolbarActions([]);
     }
@@ -545,34 +548,27 @@ class InvoiceResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return FinanceAccess::allowed() && in_array(Auth::user()->role, [
-            Roles::GeneralAdmin(),
-            Roles::CityAdmin(),
-            Roles::CenterAdmin(),
-            Roles::Observer(),
-            Roles::Cashier(),
-        ], true);
+        return FinanceAccess::permits(UserPermission::ViewInvoices);
+    }
+
+    public static function canView(Model $record): bool
+    {
+        return FinanceAccess::permits(UserPermission::ViewInvoices, $record);
     }
 
     public static function canCreate(): bool
     {
-        return FinanceAccess::allowed() && in_array(Auth::user()->role, [
-            Roles::GeneralAdmin(),
-            Roles::CityAdmin(),
-            Roles::CenterAdmin(),
-        ], true) && ! LockedMonth::isLocked(now());
+        // Cashiers issue invoices from the point of sale only, not this manual form.
+        return static::canViewAny() && FinanceAccess::permits(UserPermission::CreateInvoice)
+            && Auth::user()->role !== Roles::Cashier()
+            && ! LockedMonth::isLocked(now());
     }
 
     public static function canEdit(Model $record): bool
     {
-        $user = Auth::user();
-
-        if (! FinanceAccess::allowed($user)
-            || ! in_array($user->role, [Roles::GeneralAdmin(), Roles::CenterAdmin()], true)) {
-            return false;
-        }
-
-        return $record->status === InvoiceStatus::Unpaid
+        return static::canView($record)
+            && FinanceAccess::permits(UserPermission::EditInvoice, $record)
+            && $record->status === InvoiceStatus::Unpaid
             && ! LockedMonth::isLocked($record->created_at);
     }
 

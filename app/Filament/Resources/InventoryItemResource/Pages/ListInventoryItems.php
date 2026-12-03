@@ -3,10 +3,12 @@
 namespace App\Filament\Resources\InventoryItemResource\Pages;
 
 use App\Enums\Roles;
+use App\Enums\UserPermission;
 use App\Exports\InventoryItemsExport;
 use App\Filament\Resources\InventoryItemResource;
 use App\Models\Center;
 use App\Services\FinanceTemplateImporter;
+use App\Support\FinanceAccess;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\CreateAction;
@@ -37,6 +39,7 @@ class ListInventoryItems extends ListRecords
                 ->label(__('inventory.actions.export'))
                 ->icon('heroicon-o-arrow-up-tray')
                 ->color('gray')
+                ->visible(fn (): bool => FinanceAccess::permits(UserPermission::ExportInventory))
                 ->action(function () {
                     return Excel::download(
                         new InventoryItemsExport($this->getFilteredTableQuery()),
@@ -52,7 +55,7 @@ class ListInventoryItems extends ListRecords
                 ->icon('heroicon-o-arrow-down-tray')
                 ->color('gray')
                 ->button()
-                ->visible(fn (): bool => InventoryItemResource::canCreate()),
+                ->visible(fn (): bool => FinanceAccess::permits(UserPermission::ImportInventory)),
 
             CreateAction::make(),
         ];
@@ -71,10 +74,10 @@ class ListInventoryItems extends ListRecords
             ->schema([
                 Select::make('center_id')
                     ->label(__('inventory.fields.center'))
-                    ->options(fn () => Center::query()->get()->pluck('name', 'id'))
+                    ->options(fn () => FinanceAccess::centerQuery(Auth::user())->pluck('name', 'id'))
                     ->searchable()
                     ->required()
-                    ->visible($isGeneralAdmin),
+                    ->visible($isGeneralAdmin || Auth::user()->role === Roles::CityAdmin()),
 
                 FileUpload::make('file')
                     ->label(__('inventory.import.file'))
@@ -90,10 +93,17 @@ class ListInventoryItems extends ListRecords
             ->action(function (array $data, FinanceTemplateImporter $importer): void {
                 $user = Auth::user();
 
-                // Non-general admins can only ever import into their own center.
-                $centerId = $user->role === Roles::GeneralAdmin()
+                // A city admin imports into a center of their city; other
+                // non-general admins only ever import into their own center.
+                $centerId = in_array($user->role, [Roles::GeneralAdmin(), Roles::CityAdmin()], true)
                     ? (int) $data['center_id']
                     : (int) $user->center_id;
+
+                if (! FinanceAccess::canUseCenter($user, $centerId)) {
+                    $this->notifyFailure([__('finance.messages.not_allowed')]);
+
+                    return;
+                }
 
                 $path = Storage::disk('local')->path($data['file']);
 

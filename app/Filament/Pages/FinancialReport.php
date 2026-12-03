@@ -6,6 +6,7 @@ namespace App\Filament\Pages;
 
 use App\Enums\ExpenseType;
 use App\Enums\Roles;
+use App\Enums\UserPermission;
 use App\Models\Center;
 use App\Services\FinanceReportService;
 use App\Support\FinanceAccess;
@@ -67,12 +68,7 @@ class FinancialReport extends Page
 
     public static function canAccess(): bool
     {
-        return FinanceAccess::allowed() && in_array(Auth::user()?->role, [
-            Roles::GeneralAdmin(),
-            Roles::CityAdmin(),
-            Roles::CenterAdmin(),
-            Roles::Observer(),
-        ], true);
+        return FinanceAccess::permits(UserPermission::ViewFinancialReport);
     }
 
     public static function shouldRegisterNavigation(): bool
@@ -99,7 +95,8 @@ class FinancialReport extends Page
     public function form(Schema $schema): Schema
     {
         $user = Auth::user();
-        $isCenterAdmin = $user->role === Roles::CenterAdmin();
+        // Center-bound roles always report on their own center.
+        $isCenterAdmin = in_array($user->role, [Roles::CenterAdmin(), Roles::Cashier()], true);
         $isCityAdmin = $user->role === Roles::CityAdmin();
 
         return $schema
@@ -234,7 +231,8 @@ class FinancialReport extends Page
                 ->map(fn ($id) => (int) $id)
                 ->all(),
 
-            $user->role === Roles::CenterAdmin() => [(int) $user->center_id],
+            $user->role === Roles::CenterAdmin(),
+            $user->role === Roles::Cashier() => [(int) $user->center_id],
 
             default => [],
         };
@@ -376,6 +374,7 @@ class FinancialReport extends Page
                 ->label(__('reports.actions.print'))
                 ->icon('heroicon-o-printer')
                 ->color('primary')
+                ->visible(fn (): bool => FinanceAccess::permits(UserPermission::PrintFinancialReport))
                 ->action(fn () => $this->dispatch('financial-report-print')),
         ];
     }

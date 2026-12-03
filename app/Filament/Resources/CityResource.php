@@ -2,29 +2,32 @@
 
 namespace App\Filament\Resources;
 
-use Filament\Schemas\Schema;
-use Filament\Forms\Components\TextInput;
-use Filament\Tables\Columns\TextColumn;
-use Filament\Actions\ViewAction;
-use Filament\Actions\EditAction;
+use App\Enums\UserPermission;
+use App\Filament\Concerns\AuthorizesWithPermissions;
+use App\Filament\Forms\Components\TranslatableFields;
+use App\Filament\Resources\CityResource\Pages\ListCities;
+use App\Models\City;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
-use App\Filament\Resources\CityResource\Pages\ListCities;
-use App\Enums\Roles;
-use App\Filament\Resources\CityResource\Pages;
-use App\Models\City;
-use Filament\Forms;
+use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
+use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
-use Filament\Tables;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
-use App\Filament\Forms\Components\TranslatableFields;
+use Illuminate\Database\Eloquent\Builder;
 
 class CityResource extends Resource
 {
+    use AuthorizesWithPermissions;
+
     protected static ?string $model = City::class;
+
     protected static ?int $navigationSort = 2;
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-rectangle-stack';
+
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-rectangle-stack';
 
     public static function getNavigationLabel(): string
     {
@@ -41,27 +44,41 @@ class CityResource extends Resource
         return __('general.labels.cities');
     }
 
-    public static function canCreate(): bool
+    protected static function permissionMap(): array
     {
-        return auth()->user()->role === Roles::GeneralAdmin() && auth()->user()->role !== Roles::Observer();
+        return [
+            'view' => UserPermission::ViewCities,
+            'create' => UserPermission::CreateCity,
+            'edit' => UserPermission::EditCity,
+            'delete' => UserPermission::DeleteCity,
+        ];
     }
 
-    public static function canViewAny(): bool
+    protected static function scopeForUser(Builder $query): Builder
     {
-        return auth()->user()->role === Roles::GeneralAdmin() || auth()->user()->role === Roles::Observer();
+        return static::scopeToUserCity($query, 'id');
     }
 
     public static function form(Schema $schema): Schema
     {
-        return $schema->components([TranslatableFields::make(TextInput::make('name')->required()), TextInput::make('code')->required(), TextInput::make('facebook')->label(__('general.labels.facebook_url'))->url(), TextInput::make('instagram')->label(__('general.labels.instagram_url'))->url(), TextInput::make('whatsapp')->label(__('general.labels.whatsapp_url'))->url(), TextInput::make('telegram')->label(__('general.labels.telegram_url'))->url(), TextInput::make('website')->label(__('general.labels.website_url'))->url()]);
+        $links = fn (string $field): TextInput => TextInput::make($field)
+            ->label(__("general.labels.{$field}_url"))
+            ->url()
+            ->disabled(fn (): bool => ! auth()->user()->hasPermission(UserPermission::ManageCityLinks));
+
+        return $schema->components([
+            TranslatableFields::make(TextInput::make('name')->required()),
+            TextInput::make('code')->required(),
+            $links('facebook'), $links('instagram'), $links('whatsapp'), $links('telegram'), $links('website'),
+        ]);
     }
 
     public static function table(Table $table): Table
     {
         return $table
             ->columns([TextColumn::make('name')->sortable()->searchable(), TextColumn::make('code')->sortable()])
-            ->recordActions([ViewAction::make(), EditAction::make()->hidden(fn() => auth()->user()->role === Roles::Observer()), Action::make('Manage Social Links')->label(__('general.labels.social_links'))->icon('heroicon-o-link')->url(fn($record) => $record->socialLink ? route('filament.admin.resources.social-links.edit', ['record' => $record->socialLink->id]) : route('info.show', ['city' => $record->code]))->visible(fn($record) => (auth()->user()->role === Roles::GeneralAdmin() || auth()->user()->city === $record->name) && auth()->user()->role !== Roles::Observer())->color('info')])
-            ->toolbarActions([BulkActionGroup::make([DeleteBulkAction::make()->hidden(fn() => auth()->user()->role === Roles::Observer())])->hidden(fn() => auth()->user()->role === Roles::Observer())]);
+            ->recordActions([ViewAction::make(), EditAction::make(), Action::make('Manage Social Links')->label(__('general.labels.social_links'))->icon('heroicon-o-link')->url(fn ($record) => route('info.show', ['city' => $record->code]))->visible(fn ($record): bool => auth()->user()->hasPermission(UserPermission::ManageCityLinks) && static::recordInScope($record))->color('info')])
+            ->toolbarActions([BulkActionGroup::make([DeleteBulkAction::make()])]);
     }
 
     public static function getRelations(): array

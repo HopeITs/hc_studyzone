@@ -2,25 +2,23 @@
 
 namespace App\Filament\Widgets;
 
-use Filament\Tables\Columns\TextColumn;
-use Filament\Actions\Action;
-use App\Enums\Roles;
+use App\Enums\UserPermission;
 use App\Exports\TopEducationsByEntriesExport;
 use App\Models\Education;
-use Carbon\Carbon;
+use Filament\Actions\Action;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\TableWidget;
-use Filament\Tables;
-use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Maatwebsite\Excel\Facades\Excel;
-use Illuminate\Support\Facades\DB;
 
 class TopEducationsTable extends TableWidget
 {
     use InteractsWithPageFilters;
 
     protected static ?string $heading = null;
+
     protected static ?int $sort = 7;
 
     public function getTableHeading(): string
@@ -40,7 +38,7 @@ class TopEducationsTable extends TableWidget
             ->columns([
                 TextColumn::make('name')
                     ->label(__('general.labels.education'))
-                    ->formatStateUsing(fn($state) => is_string($state) ? 
+                    ->formatStateUsing(fn ($state) => is_string($state) ?
                         (json_decode($state, true)['ar'] ?? $state) : $state),
                 TextColumn::make('total')->label(__('general.labels.total')),
                 TextColumn::make('males')->label(__('general.labels.males')),
@@ -50,6 +48,7 @@ class TopEducationsTable extends TableWidget
             ->paginated(false)
             ->headerActions([
                 Action::make('export')
+                    ->visible(fn (): bool => (bool) auth()->user()?->hasPermission(UserPermission::ExportDashboardStats))
                     ->label(__('general.labels.export_to_excel'))
                     ->color('success')
                     ->icon('heroicon-o-document-arrow-down')
@@ -65,11 +64,11 @@ class TopEducationsTable extends TableWidget
     {
         $startDate = $this->pageFilters['startDate'] ?? now()->startOfYear()->startOfDay()->toDateTimeString();
         $endDate = $this->pageFilters['endDate'] ?? now()->toDateTimeString();
-        $cityIds = isset($this->pageFilters['city']) ? implode(',', (array)$this->pageFilters['city']) : null;
-        $centerIds = isset($this->pageFilters['center']) ? implode(',', (array)$this->pageFilters['center']) : null;
+        $cityIds = isset($this->pageFilters['city']) ? implode(',', (array) $this->pageFilters['city']) : null;
+        $centerIds = isset($this->pageFilters['center']) ? implode(',', (array) $this->pageFilters['center']) : null;
 
-        $cityCondition = $cityIds ? "AND s.street_id IN (SELECT id FROM hcsz_streets WHERE city_id IN ($cityIds))" : "";
-        $centerCondition = $centerIds ? "AND sen.center_id IN ($centerIds)" : "";
+        $cityCondition = $cityIds ? "AND s.street_id IN (SELECT id FROM hcsz_streets WHERE city_id IN ($cityIds))" : '';
+        $centerCondition = $centerIds ? "AND sen.center_id IN ($centerIds)" : '';
 
         $rawSql = "
             SELECT 
@@ -103,7 +102,7 @@ class TopEducationsTable extends TableWidget
         return Education::query()
             ->fromRaw("($rawSql) as top_stats")
             ->select(['id', 'name', 'total', 'males', 'females', 'unknown'])
-            ->reorder() 
+            ->reorder()
             ->orderByDesc('total')->take(10);
     }
 }
