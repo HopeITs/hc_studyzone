@@ -5,10 +5,11 @@ namespace App\Filament\Pages;
 use App\Enums\EntryType;
 use App\Enums\InvoiceStatus;
 use App\Enums\Roles;
+use App\Enums\UserPermission;
+use App\Filament\Resources\InvoiceResource;
 use App\Filament\Resources\StudentResource;
 use App\Models\AdmissionPrice;
 use App\Models\CashShift;
-use App\Models\Center;
 use App\Models\InventoryItem;
 use App\Models\Invoice;
 use App\Models\Service;
@@ -101,11 +102,7 @@ class PointOfSale extends Page
 
     public static function canAccess(): bool
     {
-        return FinanceAccess::allowed() && in_array(Auth::user()?->role, [
-            Roles::GeneralAdmin(),
-            Roles::CenterAdmin(),
-            Roles::Cashier(),
-        ], true);
+        return FinanceAccess::permits(UserPermission::OpenPointOfSale);
     }
 
     public static function shouldRegisterNavigation(): bool
@@ -115,14 +112,21 @@ class PointOfSale extends Page
 
     public function mount(): void
     {
+        abort_unless(static::canAccess(), 403);
+
         $this->centerId = $this->effectiveCenterId();
+    }
+
+    public function hydrate(): void
+    {
+        abort_unless(static::canAccess(), 403);
     }
 
     /**
      * The center every read/write must act on. Center-bound roles
      * (CenterAdmin, Cashier) ALWAYS act on their own center — the public
      * $centerId property is client-writable and is never trusted for them.
-     * Only a GeneralAdmin may pick a center through the dropdown.
+     * City administrators can choose an active center within their city.
      */
     public function effectiveCenterId(): ?int
     {
@@ -132,7 +136,11 @@ class PointOfSale extends Page
             return $user->center_id !== null ? (int) $user->center_id : null;
         }
 
-        return $this->centerId !== null ? (int) $this->centerId : null;
+        $centerId = $this->centerId === null ? null : (int) $this->centerId;
+
+        return $centerId !== null && once(fn (): bool => FinanceAccess::canUseCenter($user, $centerId))
+            ? $centerId
+            : null;
     }
 
     /** One place to tighten later if cashiers should lose the discount field. */
@@ -148,18 +156,35 @@ class PointOfSale extends Page
     /** Mirrors the cancel gate on InvoiceResource. */
     public function canCancelInvoice(): bool
     {
-        return Auth::user()->role === Roles::GeneralAdmin();
+        return static::canAccess() && FinanceAccess::permits(UserPermission::CancelInvoice);
     }
 
-    public function isGeneralAdmin(): bool
+    public function canSelectCenter(): bool
     {
-        return Auth::user()->role === Roles::GeneralAdmin();
+        return in_array(Auth::user()->role, [Roles::GeneralAdmin(), Roles::CityAdmin()], true);
+    }
+
+    public function canCollectPayment(): bool
+    {
+        return static::canAccess() && FinanceAccess::permits(UserPermission::CollectInvoice);
+    }
+
+    public function canSaveUnpaidInvoice(): bool
+    {
+        return static::canAccess() && FinanceAccess::permits(UserPermission::SaveUnpaidInvoice);
+    }
+
+    public function canIssueInvoice(): bool
+    {
+        return static::canAccess() && FinanceAccess::permits(UserPermission::CreateInvoice);
     }
 
     /** @return Collection<int, Center> */
     public function getCentersProperty(): Collection
     {
-        return Center::query()->orderBy('order')->get(['id', 'name']);
+        return FinanceAccess::centerQuery(Auth::user())
+            ->when(Auth::user()->role === Roles::CityAdmin(), fn (Builder $query) => $query->where('is_active', true))
+            ->orderBy('order')->get(['id', 'name']);
     }
 
     public function updatedCenterId(): void
@@ -462,7 +487,7 @@ class PointOfSale extends Page
         }
 
         $words = preg_split('/\s+/u', $term, -1, PREG_SPLIT_NO_EMPTY) ?: [];
-        $students = Student::query();
+        $students = $this->studentQuery();
 
         // Every word can match a different part of the registered name.
         foreach ($words as $word) {
@@ -490,7 +515,7 @@ class PointOfSale extends Page
 
     public function selectStudent(string $studentId): void
     {
-        $student = Student::query()->find($studentId);
+        $student = $this->studentQuery()->find($studentId);
 
         if (! $student) {
             return;
@@ -500,6 +525,13 @@ class PointOfSale extends Page
         $this->studentId = $student->id;
         $this->beneficiaryName = $student->getFilamentName();
         $this->studentSearch = '';
+    }
+
+    private function studentQuery(): Builder
+    {
+        return Auth::user()->role === Roles::CityAdmin()
+            ? StudentResource::getEloquentQuery()
+            : Student::query();
     }
 
     public function clearStudent(): void
@@ -524,7 +556,7 @@ class PointOfSale extends Page
 
     public function getRegisterVisitUrlProperty(): ?string
     {
-        $student = Student::query()->find($this->studentId);
+        $student = $this->studentQuery()->find($this->studentId);
 
         if ($student === null || ! $student->canHaveEntry() || ! StudentResource::canEdit($student)) {
             return null;
@@ -600,6 +632,9 @@ class PointOfSale extends Page
 
     protected function submit(bool $collect, bool $confirmedWithoutEntry = false): void
     {
+        abort_unless($this->canIssueInvoice()
+            && ($collect ? $this->canCollectPayment() : $this->canSaveUnpaidInvoice()), 403);
+
         $centerId = $this->effectiveCenterId();
 
         if (! $centerId) {
@@ -626,6 +661,8 @@ class PointOfSale extends Page
 
             return;
         }
+
+        abort_if($this->studentId !== null && ! $this->studentQuery()->whereKey($this->studentId)->exists(), 403);
 
         if ($this->beneficiaryType === 'walk_in') {
             $this->validate(['beneficiaryName' => ['nullable', 'string', 'max:255']]);
@@ -681,7 +718,7 @@ class PointOfSale extends Page
 
         $this->clearCart();
 
-        if ($collect) {
+        if ($collect && FinanceAccess::permits(UserPermission::PrintInvoice, $invoice)) {
             $this->dispatch('pos-open-print', url: route('pos.invoice.print', $invoice));
         }
     }
@@ -689,6 +726,10 @@ class PointOfSale extends Page
     /** @return Collection<int, Invoice> */
     public function getUnpaidInvoicesProperty(): Collection
     {
+        if (! InvoiceResource::canViewAny()) {
+            return collect();
+        }
+
         $centerId = $this->effectiveCenterId();
 
         if (! $centerId) {
@@ -710,6 +751,8 @@ class PointOfSale extends Page
 
     protected function collectExistingInvoice(int $invoiceId, bool $confirmedWithoutEntry = false): void
     {
+        abort_unless($this->canCollectPayment() && InvoiceResource::canViewAny(), 403);
+
         $invoice = $this->findAuthorizedInvoice($invoiceId);
 
         if (! $invoice) {
@@ -740,12 +783,14 @@ class PointOfSale extends Page
             ->title(__('invoices.messages.collected'))
             ->send();
 
-        $this->dispatch('pos-open-print', url: route('pos.invoice.print', $invoice));
+        if (FinanceAccess::permits(UserPermission::PrintInvoice, $invoice)) {
+            $this->dispatch('pos-open-print', url: route('pos.invoice.print', $invoice));
+        }
     }
 
     public function cancelInvoice(int $invoiceId): void
     {
-        if (! $this->canCancelInvoice()) {
+        if (! $this->canCancelInvoice() || ! InvoiceResource::canViewAny()) {
             return;
         }
 
@@ -787,6 +832,7 @@ class PointOfSale extends Page
     {
         return [
             Action::make('unpaidInvoices')
+                ->authorize(fn (): bool => static::canAccess() && InvoiceResource::canViewAny())
                 ->label(__('pos.actions.unpaid_invoices'))
                 ->icon('heroicon-o-clock')
                 ->color('primary')
@@ -795,12 +841,14 @@ class PointOfSale extends Page
                 ->modalContent(fn (): View => view('filament.pages.partials.pos-unpaid-invoices', [
                     'invoices' => $this->unpaidInvoices,
                     'canCancel' => $this->canCancelInvoice(),
+                    'canCollect' => $this->canCollectPayment(),
                 ]))
                 ->modalSubmitAction(false)
                 ->modalCancelAction(false)
                 ->slideOver(),
 
             Action::make('teamAllocation')
+                ->authorize(fn (): bool => static::canAccess() && FinanceAccess::permits(UserPermission::RecordTeamAllocation))
                 ->label(__('pos.actions.team_allocation'))
                 ->icon('heroicon-o-user-group')
                 ->color('secondary')
@@ -842,6 +890,9 @@ class PointOfSale extends Page
                         ->maxLength(500),
                 ])
                 ->action(function (array $data): void {
+                    abort_unless(static::canAccess() && FinanceAccess::permits(UserPermission::RecordTeamAllocation)
+                        && $this->effectiveCenterId() !== null, 403);
+
                     try {
                         app(PosService::class)->recordTeamAllocation(
                             centerId: (int) $this->effectiveCenterId(),

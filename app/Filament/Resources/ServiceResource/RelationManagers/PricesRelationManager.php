@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\ServiceResource\RelationManagers;
 
 use App\Enums\Roles;
+use App\Enums\UserPermission;
 use App\Models\Center;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\CreateAction;
@@ -27,6 +28,18 @@ use Illuminate\Validation\ValidationException;
 class PricesRelationManager extends RelationManager
 {
     protected static string $relationship = 'centerPrices';
+
+    public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
+    {
+        return self::allows(UserPermission::ViewServicePrices);
+    }
+
+    private static function allows(UserPermission $permission): bool
+    {
+        $user = auth()->user();
+
+        return (bool) $user?->hasPermission($permission) && $user->hasPermission(UserPermission::ViewServicePrices);
+    }
 
     public function form(Schema $schema): Schema
     {
@@ -143,6 +156,7 @@ class PricesRelationManager extends RelationManager
             ])
             ->headerActions([
                 CreateAction::make()
+                    ->authorize(fn (): bool => self::allows(UserPermission::CreateServicePrice))
                     ->mutateDataUsing(function (array $data) {
                         // Server-side re-check: the submitted center_id is never trusted.
                         $data['center_id'] = $this->enforcedCenterId($data['center_id'] ?? null);
@@ -163,10 +177,10 @@ class PricesRelationManager extends RelationManager
                     }),
             ])
             ->recordActions([
-                // Price history is immutable for everyone but the GeneralAdmin:
-                // editing or deleting past prices would rewrite invoiced history.
+                // Editing or deleting past prices rewrites invoiced history, so
+                // only the general admin has these by default.
                 EditAction::make()
-                    ->visible(fn (): bool => auth()->user()->role === Roles::GeneralAdmin())
+                    ->authorize(fn (): bool => self::allows(UserPermission::EditServicePrice))
                     ->mutateDataUsing(function (array $data) {
                         // Server-side re-check: the submitted center_id is never trusted.
                         if (array_key_exists('center_id', $data)) {
@@ -176,13 +190,13 @@ class PricesRelationManager extends RelationManager
                         return $data;
                     }),
                 DeleteAction::make()
-                    ->visible(fn (): bool => auth()->user()->role === Roles::GeneralAdmin()),
+                    ->authorize(fn (): bool => self::allows(UserPermission::DeleteServicePrice)),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
                     DeleteBulkAction::make()
-                        ->visible(fn (): bool => auth()->user()->role === Roles::GeneralAdmin()),
-                ])->visible(fn (): bool => auth()->user()->role === Roles::GeneralAdmin()),
+                        ->authorize(fn (): bool => self::allows(UserPermission::DeleteServicePrice)),
+                ]),
             ]);
     }
 

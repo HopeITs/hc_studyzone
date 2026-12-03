@@ -2,40 +2,41 @@
 
 namespace App\Filament\Resources;
 
-use Filament\Schemas\Schema;
-use Filament\Actions\ViewAction;
-use Filament\Actions\EditAction;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
-use App\Filament\Resources\UserResource\Pages\ListUsers;
+use App\Enums\Roles;
+use App\Enums\UserPermission;
+use App\Filament\Concerns\AuthorizesWithPermissions;
+use App\Filament\Resources\UserResource\Pages;
 use App\Filament\Resources\UserResource\Pages\CreateUser;
 use App\Filament\Resources\UserResource\Pages\EditUser;
-use App\Enums\Roles;
-use App\Filament\Resources\UserResource\Pages;
+use App\Filament\Resources\UserResource\Pages\ListUsers;
 use App\Models\Center;
 use App\Models\User;
-use Filament\Forms;
+use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
-use Filament\Tables;
+use Filament\Schemas\Schema;
 use Filament\Tables\Columns\BadgeColumn;
 use Filament\Tables\Columns\CheckboxColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
-
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Validation\ValidationException;
 
 class UserResource extends Resource
 {
+    use AuthorizesWithPermissions;
+
     protected static ?string $model = User::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-user';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-user';
+
     protected static ?int $navigationSort = 7;
 
     public static function getNavigationLabel(): string
@@ -52,67 +53,151 @@ class UserResource extends Resource
     {
         return __('general.labels.users');
     }
-    public static function query(Builder $query): Builder
+
+    protected static function permissionMap(): array
     {
-        $user = auth()->user();
-
-        if ($user->role === Roles::GeneralAdmin() || $user->role === Roles::Observer()) {
-            return $query; // See all users
-        } elseif ($user->role === Roles::CityAdmin()) {
-            return $query->where('city_id', $user->city_id);
-        } elseif ($user->role === Roles::CenterAdmin()) {
-            return $query->where('center_id', $user->center_id);
-        }
-
-        return $query;
+        return [
+            'view' => UserPermission::ViewUsers,
+            'create' => UserPermission::CreateUser,
+            'edit' => UserPermission::EditUser,
+            'delete' => UserPermission::DeleteUser,
+        ];
     }
 
+    /**
+     * Roles the signed-in user may give an account. A city or center admin
+     * only manages roles below their own, so a granted permission can never
+     * be used to create or promote an admin.
+     *
+     * @return list<int>|null null means any role (general admin)
+     */
+    public static function assignableRoles(): ?array
+    {
+        return match ((int) auth()->user()?->role) {
+            Roles::GeneralAdmin() => null,
+            Roles::CityAdmin() => [Roles::CenterAdmin(), Roles::Cashier()],
+            Roles::CenterAdmin() => [Roles::Cashier()],
+            default => [],
+        };
+    }
+
+    protected static function scopeForUser(Builder $query): Builder
+    {
+        $user = auth()->user();
+        $roles = static::assignableRoles();
+
+        if ($roles === null || (int) $user?->role === Roles::Observer()) {
+            return $query;
+        }
+
+        return $query
+            ->whereKeyNot($user->getKey())
+            ->whereIn('role', $roles)
+            ->when(
+                (int) $user->role === Roles::CenterAdmin(),
+                fn (Builder $q) => $q->where('center_id', $user->center_id),
+                fn (Builder $q) => $q->where('city_id', $user->city_id),
+            );
+    }
+
+    /**
+     * Pin a submitted account to the signed-in user's own city/center and
+     * re-check its role. Called from the create and edit pages; the form
+     * state is never trusted on its own.
+     *
+     * @throws ValidationException
+     */
+    public static function enforceScope(array $data, bool $editing): array
+    {
+        $user = auth()->user();
+        $roles = static::assignableRoles();
+
+        if ($roles === null) {
+            return $data;
+        }
+
+        if (array_key_exists('role', $data) && ! in_array((int) $data['role'], $roles, true)) {
+            throw ValidationException::withMessages(['data.role' => __('general.validation.role_not_allowed')]);
+        }
+
+        if ($editing && ! $user->hasPermission(UserPermission::AssignUserLocation)) {
+            unset($data['city_id'], $data['center_id']);
+
+            return $data;
+        }
+
+        $data['city_id'] = $user->city_id;
+
+        if ((int) $user->role === Roles::CenterAdmin()) {
+            $data['center_id'] = $user->center_id;
+        } elseif (filled($data['center_id'] ?? null)
+            && ! Center::whereKey($data['center_id'])->where('city_id', $user->city_id)->exists()) {
+            throw ValidationException::withMessages(['data.center_id' => __('general.validation.center_not_in_city')]);
+        }
+
+        return $data;
+    }
 
     public static function form(Schema $schema): Schema
     {
+        $user = auth()->user();
+        $isGeneralAdmin = (int) $user->role === Roles::GeneralAdmin();
+        $isCenterAdmin = (int) $user->role === Roles::CenterAdmin();
+        $roleOptions = fn (): array => collect(__('general.roles'))
+            ->only(static::assignableRoles() ?? array_keys(__('general.roles')))
+            ->all();
+
         return $schema->components([
             TextInput::make('name')
                 ->label(__('general.labels.name'))
                 ->required(),
-
             Select::make('role')
                 ->label(__('general.labels.user_role'))
-                ->options(__('general.roles'))
-                ->disabled(fn () => !auth()->user()->role === Roles::GeneralAdmin())
-
+                ->options($roleOptions)
+                ->in(fn (): array => array_keys($roleOptions()))
+                ->disabled(fn (string $operation): bool => $operation === 'edit' && ! $user->hasPermission(UserPermission::ChangeUserRole))
+                ->live()
                 ->required(),
-
             TextInput::make('email')
                 ->label(__('general.labels.email'))
                 ->email()
                 ->unique(ignoreRecord: true)
                 ->required(),
-
             TextInput::make('password')
                 ->label(__('general.labels.password'))
                 ->password()
-                ->required(),
+                ->revealable()
+                ->dehydrated(fn (?string $state): bool => filled($state))
+                ->required(fn (string $operation): bool => $operation === 'create'),
 
-            // City Selection
+            // City Selection: other admins always stay in their own city.
             Select::make('city_id')
                 ->label(__('general.labels.city_for_admins'))
-                ->relationship(name: 'city', titleAttribute: 'name')
+                ->relationship(name: 'city', titleAttribute: 'name', modifyQueryUsing: fn (Builder $query): Builder => $isGeneralAdmin ? $query : $query->whereKey($user->city_id))
+                ->default($isGeneralAdmin ? null : $user->city_id)
                 ->searchable()
                 ->preload()
                 ->live()
-                ->required(fn ($get) => in_array($get('role'), [Roles::CenterAdmin(), Roles::CityAdmin()])),
+                ->disabled(! $isGeneralAdmin)
+                ->required(fn ($get): bool => $isGeneralAdmin && in_array((int) $get('role'), [Roles::CenterAdmin(), Roles::CityAdmin()], true)),
 
             // Center Selection (Filtered by Selected City)
             Select::make('center_id')
                 ->label(__('general.labels.center_for_admins'))
                 ->searchable()
                 ->preload()
-                ->options(fn ($get) => Center::where('city_id', $get('city_id'))->pluck('name', 'id')) // 👈 Filters centers based on selected city
-                ->required(fn ($get) => $get('role') === 'center_admin'),
-
+                ->options(fn ($get) => Center::where('city_id', $isGeneralAdmin ? $get('city_id') : $user->city_id)
+                    ->when($isCenterAdmin, fn ($q) => $q->whereKey($user->center_id))
+                    ->pluck('name', 'id'))
+                ->default($isCenterAdmin ? $user->center_id : null)
+                ->disabled(fn (string $operation): bool => $isCenterAdmin
+                    || ($operation === 'edit' && ! $isGeneralAdmin && ! $user->hasPermission(UserPermission::AssignUserLocation)))
+                ->required(fn ($get, string $operation): bool => (int) $get('role') === Roles::CenterAdmin() && ! $isCenterAdmin
+                    && ($operation === 'create' || $isGeneralAdmin || $user->hasPermission(UserPermission::AssignUserLocation))),
             Toggle::make('is_active')
                 ->label(__('general.labels.active_user'))
-                ->default(true),
+                ->default(true)
+                ->disabled(fn (string $operation): bool => $operation === 'edit' && ! $user->hasPermission(UserPermission::ToggleUserActive)),
         ]);
     }
 
@@ -131,22 +216,21 @@ class UserResource extends Resource
                     ->searchable(),
 
                 BadgeColumn::make('role')
-                ->formatStateUsing(fn ($state) => __('general.roles.'.$state))
-                ->label(__('general.labels.role'))
-                  ,
+                    ->formatStateUsing(fn ($state) => __('general.roles.'.$state))
+                    ->label(__('general.labels.role')),
 
                 TextColumn::make('city.name')
                     ->label(__('general.labels.city'))
                     ->sortable()
                     ->searchable(),
-//                    ->hidden(fn ($record) => $record->role !== 'city_admin'),
+                //                    ->hidden(fn ($record) => $record->role !== 'city_admin'),
 
                 TextColumn::make('center.name')
                     ->label(__('general.labels.center'))
                     ->sortable()
                     ->searchable(),
-//                    ->hidden(fn ($record) => $record->role !== 'center_admin'),
-                CheckboxColumn::make('is_active')->disabled(fn() => auth()->user()->role === Roles::Observer()),
+                //                    ->hidden(fn ($record) => $record->role !== 'center_admin'),
+                CheckboxColumn::make('is_active')->disabled(fn (User $record): bool => ! static::canEdit($record) || ! auth()->user()->hasPermission(UserPermission::ToggleUserActive)),
 
             ])
             ->filters([
@@ -162,16 +246,13 @@ class UserResource extends Resource
                     )),
                 SelectFilter::make('role')
                     ->options(__('general.roles'))
-                    ->label(__('general.labels.filter_by_role'))
-                   ,
+                    ->label(__('general.labels.filter_by_role')),
                 SelectFilter::make('city_id')
                     ->relationship('city', 'name')
-                    ->label(__('general.labels.filter_by_city'))
-                ,
+                    ->label(__('general.labels.filter_by_city')),
                 SelectFilter::make('center_id')
                     ->relationship('center', 'name')
-                    ->label(__('general.labels.filter_by_center'))
-                ,
+                    ->label(__('general.labels.filter_by_center')),
 
                 SelectFilter::make('is_active')
                     ->label(__('general.labels.filter_by_status'))
@@ -182,12 +263,12 @@ class UserResource extends Resource
             ])
             ->recordActions([
                 ViewAction::make(),
-                EditAction::make()->hidden(fn() => auth()->user()->role === Roles::Observer()),
+                EditAction::make(),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make()->hidden(fn() => auth()->user()->role === Roles::Observer()),
-                ])->hidden(fn() => auth()->user()->role === Roles::Observer()),
+                    DeleteBulkAction::make(),
+                ]),
             ]);
     }
 
@@ -205,24 +286,5 @@ class UserResource extends Resource
             'create' => CreateUser::route('/create'),
             'edit' => EditUser::route('/{record}/edit'),
         ];
-    }
-
-    public static function canCreate(): bool
-    {
-        return auth()->user()->role === Roles::GeneralAdmin() && auth()->user()->role !== Roles::Observer();
-    }
-
-    public static function canEdit(Model $record): bool
-    {
-        return auth()->user()->role === Roles::GeneralAdmin() && auth()->user()->role !== Roles::Observer();
-    }
-
-    public static function canDelete(Model $record): bool
-    {
-        return auth()->user()->role === Roles::GeneralAdmin() && auth()->user()->role !== Roles::Observer();
-    }
-    public static function canViewAny(): bool
-    {
-        return auth()->user()->role === Roles::GeneralAdmin() || auth()->user()->role === Roles::Observer();
     }
 }

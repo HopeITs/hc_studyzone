@@ -17,6 +17,7 @@
 
                     <x-filament::input.checkbox
                         :checked="$fullyLockedYears[$year]"
+                        :disabled="$fullyLockedYears[$year] ? ! $canUnlock : ! $canLock"
                         wire:change="setYearLock({{ $year }}, $event.target.checked)"
                         wire:loading.attr="disabled"
                         wire:target="setYearLock"
@@ -50,6 +51,7 @@
 
                         <x-filament::input.checkbox
                             :checked="$isLocked"
+                            :disabled="$isLocked ? ! $canUnlock : ! $canLock"
                             wire:change="setMonthLock({{ $year }}, {{ $month }}, $event.target.checked)"
                             wire:loading.attr="disabled"
                             wire:target="setMonthLock"

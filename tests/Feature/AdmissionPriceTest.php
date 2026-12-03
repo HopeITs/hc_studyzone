@@ -7,6 +7,8 @@ use App\Filament\Resources\AdmissionCategoryResource\Pages\ListAdmissionCategori
 use App\Filament\Resources\EntryResource\Pages\ListEntries;
 use App\Models\AdmissionPrice;
 use App\Models\LockedMonth;
+use App\Models\Service;
+use App\Models\ServiceCategory;
 use App\Models\Street;
 use App\Models\Student;
 use App\Models\StudentEntry;
@@ -353,4 +355,34 @@ it('fixes a price from the edit and delete buttons on the page', function () {
         ->callTableAction('delete', $price);
 
     expect(AdmissionPrice::count())->toBe(0);
+});
+
+it('counts the admission fee in the entry total next to its services', function () {
+    $start = today()->startOfMonth()->toDateString();
+    AdmissionPrice::schedule(null, EntryType::Daily, 100, $start);
+    AdmissionPrice::schedule(null, EntryType::Monthly, 2000, $start);
+
+    $daily = dailyEntry($this, $this->center, today()->toDateString());
+    $category = ServiceCategory::create(['name' => 'Print', 'unit' => 'page']);
+    $service = Service::create(['name' => 'Print', 'category_id' => $category->id, 'is_active' => true]);
+    DB::table('entry_services')->insert([
+        'entry_id' => $daily->id, 'service_id' => $service->id, 'amount' => 1,
+        'price_at_time' => 250, 'total' => 250, 'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    $paid = monthlyEntry($this, $this->center, $start.' 09:00:00');
+    $covered = monthlyEntry($this, $this->center, $start.' 12:00:00');
+
+    expect($daily->fresh()->total_amount)->toBe(350)
+        ->and($daily->fresh()->admission_fee)->toBe(100)
+        ->and($paid->fresh()->total_amount)->toBe(2000)
+        ->and($covered->fresh()->total_amount)->toBe(0)
+        ->and($covered->fresh()->admission_fee)->toBeNull();
+
+    Filament::setCurrentPanel('admin');
+    $this->actingAs($this->admin);
+
+    Livewire::test(ListEntries::class)
+        ->assertCanRenderTableColumn('admission_fee')
+        ->assertCanRenderTableColumn('total_amount');
 });

@@ -2,14 +2,11 @@
 
 namespace App\Filament\Widgets;
 
-use App\Exports\EntriesByCenterExport;
+use App\Enums\UserPermission;
 use App\Models\Center;
-use App\Models\StudentEntry;
 use Carbon\Carbon;
-use Filament\Actions\Action;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\Widget;
-use Maatwebsite\Excel\Facades\Excel;
 
 class ActiveDaysByCenter extends Widget
 {
@@ -18,7 +15,9 @@ class ActiveDaysByCenter extends Widget
     protected string $view = 'filament.widgets.active-days-by-center';
 
     protected static ?string $heading = null;
+
     protected int|string|array $columnSpan = 'full';
+
     protected static ?int $sort = 3;
 
     public function getHeading(): string
@@ -26,15 +25,13 @@ class ActiveDaysByCenter extends Widget
         return __('general.labels.active_days_by_center');
     }
 
-
-
     public function getViewData(): array
     {
-        $startDate = !is_null($this->pageFilters['startDate'] ?? null)
+        $startDate = ! is_null($this->pageFilters['startDate'] ?? null)
             ? Carbon::parse($this->pageFilters['startDate'])->startOfDay()
             : now()->startOfYear()->startOfDay();
 
-        $endDate = !is_null($this->pageFilters['endDate'] ?? null)
+        $endDate = ! is_null($this->pageFilters['endDate'] ?? null)
             ? Carbon::parse($this->pageFilters['endDate'])->endOfDay()
             : now()->endOfMonth()->endOfDay();
 
@@ -43,18 +40,18 @@ class ActiveDaysByCenter extends Widget
         // base query for centers
         $centers = Center::query()
             ->where('is_active', true)
-            ->when($centerIds, fn($q) => $q->whereIn('id', $centerIds))
-            ->when($cityIds, fn($q) => $q->whereIn('city_id', $cityIds))
+            ->when($centerIds, fn ($q) => $q->whereIn('id', $centerIds))
+            ->when($cityIds, fn ($q) => $q->whereIn('city_id', $cityIds))
             ->with([
                 'entries' => function ($q) use ($startDate, $endDate) {
                     $q->selectRaw('center_id, YEAR(entry_time) as year, MONTH(entry_time) as month, COUNT(DISTINCT DATE(entry_time)) as active_days_count')
                         ->whereBetween('entry_time', [$startDate, $endDate])
                         ->groupBy('center_id', 'year', 'month');
-                }
+                },
             ])
             ->get(['id', 'name']);
 
-// Pivot rows
+        // Pivot rows
         $data = [];
         $current = $startDate->copy()->startOfMonth();
 
@@ -64,14 +61,12 @@ class ActiveDaysByCenter extends Widget
 
             foreach ($centers as $center) {
                 // Find the matching month record for this center
-                $match = $center->entries->first(fn($r) =>
-                    $r->year == $current->year &&
+                $match = $center->entries->first(fn ($r) => $r->year == $current->year &&
                     $r->month == $current->month
                 );
 
-
                 // Access 'active_days_count' (the alias we defined in the query)
-                $row[$center->name] = $match ? (int)$match->active_days_count : 0;
+                $row[$center->name] = $match ? (int) $match->active_days_count : 0;
             }
 
             $data[] = $row;
@@ -81,10 +76,9 @@ class ActiveDaysByCenter extends Widget
         return [
             'data' => $data,
             'centers' => $centers->pluck('name'),
+            'canExport' => (bool) auth()->user()?->hasPermission(UserPermission::ExportReportEntries),
             'from' => $startDate->format('Y-m-d'),
             'to' => $endDate->format('Y-m-d'),
         ];
     }
-
-
 }

@@ -3,6 +3,8 @@
 namespace App\Filament\Resources;
 
 use App\Enums\Roles;
+use App\Enums\UserPermission;
+use App\Filament\Concerns\AuthorizesWithPermissions;
 use App\Filament\Forms\Components\TranslatableFields;
 use App\Filament\Resources\CenterResource\Pages\ListCenters;
 use App\Models\Center;
@@ -13,8 +15,11 @@ use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Repeater\TableColumn;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
@@ -30,6 +35,7 @@ use LaraZeus\SpatieTranslatable\Resources\Concerns\Translatable;
 
 class CenterResource extends Resource
 {
+    use AuthorizesWithPermissions;
     use Translatable;
 
     protected static ?string $model = Center::class;
@@ -53,40 +59,25 @@ class CenterResource extends Resource
         return __('general.labels.centers');
     }
 
-    public static function canCreate(): bool
+    protected static function permissionMap(): array
     {
-        return auth()->user()?->role === Roles::GeneralAdmin();
+        return [
+            'view' => UserPermission::ViewCenters,
+            'create' => UserPermission::CreateCenter,
+            'edit' => UserPermission::EditCenter,
+            'delete' => UserPermission::DeleteCenter,
+        ];
     }
 
-    public static function canViewAny(): bool
+    protected static function scopeForUser(Builder $query): Builder
     {
-        return self::canCreate() || (auth()->user()?->role === Roles::CityAdmin() && auth()->user()->city_id !== null);
-    }
+        $user = auth()->user();
 
-    public static function canView(Model $record): bool
-    {
-        return self::canCreate() || (self::canViewAny() && (string) $record->city_id === (string) auth()->user()->city_id);
-    }
-
-    public static function canEdit(Model $record): bool
-    {
-        return self::canCreate() && parent::canEdit($record);
-    }
-
-    public static function canDelete(Model $record): bool
-    {
-        return self::canCreate() && parent::canDelete($record);
-    }
-
-    public static function canDeleteAny(): bool
-    {
-        return self::canCreate() && parent::canDeleteAny();
-    }
-
-    public static function getEloquentQuery(): Builder
-    {
-        return parent::getEloquentQuery()
-            ->when(! self::canCreate(), fn (Builder $query) => $query->where('city_id', auth()->user()?->city_id));
+        return match ((int) $user?->role) {
+            Roles::CityAdmin() => $query->where('city_id', $user->city_id),
+            Roles::CenterAdmin() => $query->whereKey($user->center_id),
+            default => $query,
+        };
     }
 
     public static function form(Schema $schema): Schema
@@ -97,7 +88,8 @@ class CenterResource extends Resource
             TextInput::make('order')->integer()->required(),
 
             Select::make('city_id')
-                ->relationship('city', 'name')
+                ->relationship('city', 'name', fn (Builder $query): Builder => static::scopeToUserCity($query, 'id'))
+                ->rules(fn (): array => static::assignableCityRules())
                 ->required(),
             TextInput::make('address')->required()->columnSpanFull(),
             Section::make(__('general.labels.center_equipment'))
@@ -120,6 +112,32 @@ class CenterResource extends Resource
                         ->visibleOn('view')
                         ->columnSpanFull()
                         ->viewData(fn (?Center $record): array => ['rooms' => $record?->loadMissing('rooms')->rooms]),
+                    Repeater::make('rooms')
+                        ->label(__('general.center_rooms.title'))
+                        ->relationship('rooms', fn (Builder $query) => $query->orderBy('is_rest_area')->orderBy('id'))
+                        ->table([
+                            TableColumn::make(__('general.center_rooms.name'))->markAsRequired(),
+                            TableColumn::make(__('general.center_rooms.seat_capacity'))->markAsRequired(),
+                            TableColumn::make(__('general.center_rooms.is_rest_area')),
+                        ])
+                        ->schema([
+                            TextInput::make('name')
+                                ->required()
+                                ->maxLength(255)
+                                ->distinct(),
+                            TextInput::make('seat_capacity')
+                                ->required()
+                                ->integer()
+                                ->minValue(0)
+                                ->maxValue(65535),
+                            Toggle::make('is_rest_area')
+                                ->default(false),
+                        ])
+                        ->defaultItems(0)
+                        ->reorderable(false)
+                        ->addActionLabel(__('general.center_rooms.add'))
+                        ->hiddenOn('view')
+                        ->columnSpanFull(),
                     ...self::equipmentFields('micromotor_count', 'mecrator'),
                     ...self::equipmentFields('drafting_table_count', 'drawer'),
                     ...self::equipmentFields('hama_count', 'hama_equipment'),
@@ -179,16 +197,15 @@ class CenterResource extends Resource
                 TextColumn::make('phone'),
                 TextColumn::make('entries_count')->counts('entries')->label(__('general.labels.total_entries_count'))->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('users_count')->counts('users')->label(__('general.labels.employees_count'))->sortable()->toggleable(isToggledHiddenByDefault: true),
-                CheckboxColumn::make('is_active')->disabled(fn (Center $record): bool => ! self::canEdit($record)), TextColumn::make('address')->sortable()->searchable()->toggleable(isToggledHiddenByDefault: true)])
+                CheckboxColumn::make('is_active')->disabled(fn (Center $record): bool => ! static::canEdit($record)), TextColumn::make('address')->sortable()->searchable()->toggleable(isToggledHiddenByDefault: true)])
             ->filters([
                 SelectFilter::make('city_id')
                     ->label(__('general.labels.filter_by_city'))
-                    ->options(fn () => City::query()->when(! self::canCreate(), fn (Builder $query) => $query->whereKey(auth()->user()->city_id))->get()->pluck('name', 'id'))
-                    ->visible(fn (): bool => self::canCreate())
+                    ->options(fn () => static::scopeToUserCity(City::query(), 'id')->pluck('name', 'id'))
                     ->searchable(),
             ])
-            ->recordActions([ActionGroup::make([ViewAction::make(), EditAction::make()->hidden(fn () => auth()->user()->role === Roles::Observer()), DeleteAction::make()->hidden(fn () => auth()->user()->role === Roles::Observer())])->icon('heroicon-m-ellipsis-horizontal')])
-            ->toolbarActions([BulkActionGroup::make([DeleteBulkAction::make()->hidden(fn () => auth()->user()->role === Roles::Observer())])->hidden(fn () => auth()->user()->role === Roles::Observer())]);
+            ->recordActions([ActionGroup::make([ViewAction::make(), EditAction::make(), DeleteAction::make()])->icon('heroicon-m-ellipsis-horizontal')])
+            ->toolbarActions([BulkActionGroup::make([DeleteBulkAction::make()])]);
     }
 
     public static function getRelations(): array

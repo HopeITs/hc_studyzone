@@ -10,6 +10,8 @@ use App\Filament\Widgets\FrequentStudentsChart;
 use App\Filament\Widgets\HourlyAverageChart;
 use App\Filament\Widgets\NewStudentsChart;
 use App\Filament\Widgets\StudentGenderChart;
+use App\Enums\UserPermission;
+use App\Filament\Resources\StudentResource;
 use App\Http\Controllers\ExpenseReceiptController;
 use App\Http\Controllers\InvoicePrintController;
 use App\Http\Controllers\ShiftReportPrintController;
@@ -44,7 +46,8 @@ Route::group(['middleware' => ['auth', EnsureUserIsActive::class]], function () 
 
 Route::group(['middleware' => ['auth']], function () {
     Route::get('/download-qr-code/{uuid}', function ($uuid) {
-        $student = Student::findOrFail($uuid);
+        abort_unless(auth()->user()->hasPermission(UserPermission::DownloadStudentQr), 403);
+        $student = StudentResource::getEloquentQuery()->findOrFail($uuid);
         $url = url("student/{$student->id}/entry");
         $qrCode = QrCode::size(200)->generate($url);
 
@@ -54,6 +57,7 @@ Route::group(['middleware' => ['auth']], function () {
     })->name('download-qr-code');
 
     Route::get('/test-export/{from}/{to}', function ($from, $to) {
+        abort_unless(auth()->user()->hasPermission(UserPermission::ExportReportEntries), 403);
 
         $startDate = Carbon::parse($from)->startOfDay();
         $endDate = Carbon::parse($to)->endOfDay();
@@ -65,6 +69,7 @@ Route::group(['middleware' => ['auth']], function () {
     })->name('test-export');
 
     Route::get('/entries-by-center-daily-export/{from}/{to}', function ($from, $to) {
+        abort_unless(auth()->user()->hasPermission(UserPermission::ExportReportEntries), 403);
 
         $startDate = Carbon::parse($from)->startOfDay();
         $endDate = Carbon::parse($to)->endOfDay();
@@ -76,6 +81,7 @@ Route::group(['middleware' => ['auth']], function () {
     })->name('entries-by-center-daily-export');
 
     Route::get('/active-days-export/{from}/{to}', function ($from, $to) {
+        abort_unless(auth()->user()->hasPermission(UserPermission::ExportReportEntries), 403);
 
         $startDate = Carbon::parse($from)->startOfDay();
         $endDate = Carbon::parse($to)->endOfDay();
@@ -87,6 +93,7 @@ Route::group(['middleware' => ['auth']], function () {
     })->name('active-days-export');
 
     Route::get('/export-entries', function () {
+        abort_unless(auth()->user()->hasPermission(UserPermission::ExportReportEntries), 403);
         return Excel::download(new EntriesByCenterExport(now()->startOfYear(), now()->endOfMonth()), 'entries_by_center.xlsx');
     });
 
@@ -94,42 +101,49 @@ Route::group(['middleware' => ['auth']], function () {
     Route::post('/student/{uuid}/entry', [StudentEntryController::class, 'store'])->name('student.entry.store');
 
     Route::post('/filament/widgets/entry-gender/export', function () {
+        abort_unless(auth()->user()->hasPermission(UserPermission::ExportDashboardStats), 403);
         $widget = new EntryGenderChart;
 
         return $widget->export();
     })->name('filament.widgets.export-entry-gender');
 
     Route::post('/filament/widgets/all-entries/export', function () {
+        abort_unless(auth()->user()->hasPermission(UserPermission::ExportDashboardStats), 403);
         $widget = new AllEntriesChart;
 
         return $widget->export();
     })->name('filament.widgets.export-all-entries');
 
     Route::post('/filament/widgets/new-students/export', function () {
+        abort_unless(auth()->user()->hasPermission(UserPermission::ExportDashboardStats), 403);
         $widget = new NewStudentsChart;
 
         return $widget->export();
     })->name('filament.widgets.export-new-students');
 
     Route::post('/filament/widgets/entry-tools/export', function () {
+        abort_unless(auth()->user()->hasPermission(UserPermission::ExportDashboardStats), 403);
         $widget = new EntryToolsChart;
 
         return $widget->export();
     })->name('filament.widgets.export-entry-tools');
 
     Route::post('/filament/widgets/hourly-average/export', function () {
+        abort_unless(auth()->user()->hasPermission(UserPermission::ExportDashboardStats), 403);
         $widget = new HourlyAverageChart;
 
         return $widget->export();
     })->name('filament.widgets.export-hourly-average');
 
     Route::post('/filament/widgets/student-gender/export', function () {
+        abort_unless(auth()->user()->hasPermission(UserPermission::ExportDashboardStats), 403);
         $widget = new StudentGenderChart;
 
         return $widget->export();
     })->name('filament.widgets.export-student-gender');
 
     Route::post('/filament/widgets/frequent-students/export', function () {
+        abort_unless(auth()->user()->hasPermission(UserPermission::ExportDashboardStats), 403);
         $widget = new FrequentStudentsChart;
 
         return $widget->export();

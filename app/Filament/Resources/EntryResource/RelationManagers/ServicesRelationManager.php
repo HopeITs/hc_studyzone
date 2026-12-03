@@ -2,19 +2,17 @@
 
 namespace App\Filament\Resources\EntryResource\RelationManagers;
 
-use Filament\Schemas\Schema;
-use Filament\Tables\Columns\TextColumn;
-use Filament\Actions\Action;
-use Filament\Schemas\Components\Grid;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
-use App\Helpers\ServiceHelper;
+use App\Enums\UserPermission;
 use App\Filament\Resources\EntryResource;
+use App\Helpers\ServiceHelper;
 use App\Models\EntryService;
 use App\Models\Service;
 use App\Models\ServiceCategory;
 use App\Models\ServicePrice;
+use Filament\Actions\Action;
+use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\DeleteBulkAction;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Placeholder;
@@ -23,7 +21,9 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
-use Filament\Tables;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -66,7 +66,7 @@ class ServicesRelationManager extends RelationManager
         $entryUpdates = array_fill_keys($allPossibleColumns, false);
 
         // 3. Fetch the reference_column_name(s) for the currently attached services
-        if (!empty($currentServiceIds)) {
+        if (! empty($currentServiceIds)) {
             $activeReferenceColumns = Service::whereIn('id', $currentServiceIds)
                 ->whereNotNull('reference_column_name')
                 ->pluck('reference_column_name')
@@ -81,7 +81,7 @@ class ServicesRelationManager extends RelationManager
         }
 
         // 4. Update the StudentEntry record
-        if (!empty($entryUpdates)) {
+        if (! empty($entryUpdates)) {
             $entry->update($entryUpdates);
         }
     }
@@ -124,6 +124,7 @@ class ServicesRelationManager extends RelationManager
             ->filters([])
             ->headerActions([
                 Action::make('addServices')
+                    ->visible(fn (): bool => (bool) auth()->user()?->hasPermission(UserPermission::AddEntryService))
                     ->label(__('general.labels.add_services'))
                     ->icon('heroicon-o-plus')
                     ->modalHeading(__('general.labels.buy_additional_services'))
@@ -294,7 +295,7 @@ class ServicesRelationManager extends RelationManager
                         ];
                     })
                     ->action(function (array $data, Action $action) {
-                        abort_if($this->isReadOnly(), 403);
+                        abort_if($this->isReadOnly() || ! (bool) auth()->user()?->hasPermission(UserPermission::AddEntryService), 403);
                         $record = $this->getOwnerRecord();
                         $centerId = (int) $record->center_id;
 
@@ -351,6 +352,7 @@ class ServicesRelationManager extends RelationManager
             ])
             ->recordActions([
                 DeleteAction::make()
+                    ->authorize(fn (): bool => ! $this->isReadOnly() && (bool) auth()->user()?->hasPermission(UserPermission::RemoveEntryService))
                     ->after(function () {
                         // ─── NEW: Sync reference columns after deletion ───
                         $this->syncEntryReferenceColumns();
@@ -361,6 +363,7 @@ class ServicesRelationManager extends RelationManager
             ->toolbarActions([
                 BulkActionGroup::make([
                     DeleteBulkAction::make()
+                        ->authorize(fn (): bool => ! $this->isReadOnly() && (bool) auth()->user()?->hasPermission(UserPermission::RemoveEntryService))
                         ->after(function () {
                             // ─── NEW: Sync reference columns after bulk deletion ───
                             $this->syncEntryReferenceColumns();

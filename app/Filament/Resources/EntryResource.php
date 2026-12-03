@@ -75,6 +75,7 @@ class EntryResource extends Resource
         $query = parent::getEloquentQuery()->with([
             'student.studentEducations',
             'center.city',
+            'services.service',
         ]);
 
         return match (true) {
@@ -250,6 +251,16 @@ class EntryResource extends Resource
                 TextColumn::make('services_list')
                     ->label(__('general.labels.provided_services'))
                     ->formatStateUsing(fn ($record) => $record->services_list ?? '-')
+                    ->toggleable(),
+
+                TextColumn::make('admission_fee')
+                    ->label(__('general.admission_categories.entry_fee'))
+                    ->state(fn ($record): string => match (true) {
+                        $record->monthly_status === \App\Support\MonthlySubscription::COVERED => __('general.admission_categories.covered_short'),
+                        $record->admission_fee !== null => $record->admission_fee.' SYP',
+                        default => '-',
+                    })
+                    ->extraAttributes(['class' => 'donor-hide'])
                     ->toggleable(),
 
                 TextColumn::make('total_amount')
@@ -477,7 +488,7 @@ class EntryResource extends Resource
                     ->label('')
                     ->icon('heroicon-o-shopping-cart')
                     ->url(fn ($record) => EntryResource::getUrl('add-services', ['record' => $record]))
-                    ->visible(fn (Model $record): bool => static::canEdit($record)),
+                    ->visible(fn (Model $record): bool => static::canEdit($record) && (bool) auth()->user()?->hasPermission(UserPermission::AddEntryService)),
 
                 EditAction::make()
                     ->label('')
@@ -493,6 +504,7 @@ class EntryResource extends Resource
             ])
             ->toolbarActions([
                 ExportBulkAction::make()
+                    ->visible(fn (): bool => (bool) auth()->user()?->hasPermission(UserPermission::ExportEntries))
                     ->exporter(EntryExporter::class)
                     ->formats([ExportFormat::Xlsx]),
                 BulkActionGroup::make([

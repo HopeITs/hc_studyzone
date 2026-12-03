@@ -2,10 +2,8 @@
 
 namespace App\Filament\Resources;
 
-use Filament\Support\Enums\Width;
-use Filament\Schemas\Components\Section;
-use Filament\Schemas\Components\Fieldset;
 use App\Enums\Roles;
+use App\Enums\UserPermission;
 use App\Filament\Resources\CustomActivitylogResource\Pages\ListActivitylogs;
 use App\Filament\Resources\CustomActivitylogResource\Pages\ViewActivitylog;
 use App\Models\Center;
@@ -21,6 +19,9 @@ use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Fieldset;
+use Filament\Schemas\Components\Section;
+use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
@@ -47,7 +48,7 @@ class CustomActivitylogResource extends ActivitylogResource
      */
     public static function canAccess(): bool
     {
-        return in_array(auth()->user()->role, [Roles::GeneralAdmin(), Roles::Observer()], true);
+        return (bool) auth()->user()?->hasPermission(UserPermission::ViewActivityLog);
     }
 
     public static function table(Table $table): Table

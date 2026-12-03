@@ -2,29 +2,29 @@
 
 namespace App\Filament\Resources;
 
-use Filament\Schemas\Schema;
-use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Select;
-use Filament\Tables\Columns\TextColumn;
-use Filament\Actions\EditAction;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
+use App\Enums\UserPermission;
+use App\Filament\Concerns\AuthorizesWithPermissions;
 use App\Filament\Resources\ServiceCategoryResource\Pages\ListServiceCategories;
-use App\Enums\Roles;
 use App\Models\ServiceCategory;
-use Filament\Forms;
+use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
-use Filament\Tables;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Auth;
 
 class ServiceCategoryResource extends Resource
 {
-    protected static ?string $model = ServiceCategory::class;
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-tag';
+    use AuthorizesWithPermissions;
 
+    protected static ?string $model = ServiceCategory::class;
+
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-tag';
 
     public static function getNavigationLabel(): string
     {
@@ -41,15 +41,9 @@ class ServiceCategoryResource extends Resource
         return __('general.labels.service_categories');
     }
 
-    public static function getEloquentQuery(): Builder
+    protected static function scopeForUser(Builder $query): Builder
     {
-        $user = Auth::user();
-
-        if ($user->role === Roles::GeneralAdmin()) {
-            return parent::getEloquentQuery();
-        }
-
-        return parent::getEloquentQuery()->whereRaw('1 = 0');
+        return static::userCan('view') ? $query : $query->whereRaw('1 = 0');
     }
 
     public static function form(Schema $schema): Schema
@@ -104,23 +98,13 @@ class ServiceCategoryResource extends Resource
         ];
     }
 
-    public static function canCreate(): bool
+    protected static function permissionMap(): array
     {
-        return Auth::user()->role === Roles::GeneralAdmin();
-    }
-
-      public static function canViewAny(): bool
-    {
-        return auth()->user()->role === Roles::GeneralAdmin();
-    }
-
-    public static function canEdit($record): bool
-    {
-        return Auth::user()->role === Roles::GeneralAdmin();
-    }
-
-    public static function canDelete($record): bool
-    {
-        return Auth::user()->role === Roles::GeneralAdmin();
+        return [
+            'view' => UserPermission::ViewServiceCategories,
+            'create' => UserPermission::CreateServiceCategory,
+            'edit' => UserPermission::EditServiceCategory,
+            'delete' => UserPermission::DeleteServiceCategory,
+        ];
     }
 }

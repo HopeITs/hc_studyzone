@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\LockedMonthResource\Pages;
 
+use App\Enums\UserPermission;
 use App\Filament\Resources\LockedMonthResource;
 use App\Models\LockedMonth;
 use App\Models\StudentEntry;
@@ -41,11 +42,15 @@ class ListLockedMonths extends Page
             ])
             ->all();
 
-        return compact('years', 'monthsByYear', 'lockedPeriods', 'fullyLockedYears', 'entryCounts');
+        $canLock = Auth::user()->hasPermission(UserPermission::LockMonth);
+        $canUnlock = Auth::user()->hasPermission(UserPermission::UnlockMonth);
+
+        return compact('years', 'monthsByYear', 'lockedPeriods', 'fullyLockedYears', 'entryCounts', 'canLock', 'canUnlock');
     }
 
     public function setYearLock(int $year, bool $isLocked): void
     {
+        $this->authorizeLockChange($isLocked);
         abort_unless(in_array($year, $this->entryYears(), true), 404);
 
         DB::transaction(function () use ($year, $isLocked): void {
@@ -79,6 +84,7 @@ class ListLockedMonths extends Page
 
     public function setMonthLock(int $year, int $month, bool $isLocked): void
     {
+        $this->authorizeLockChange($isLocked);
         abort_unless(
             isset($this->monthsForYear($year)[$month]) && in_array($year, $this->entryYears(), true),
             404
@@ -107,6 +113,15 @@ class ListLockedMonths extends Page
                 : 'general.labels.month_unlocked_successfully'))
             ->success()
             ->send();
+    }
+
+    private function authorizeLockChange(bool $isLocked): void
+    {
+        abort_unless(
+            LockedMonthResource::canViewAny()
+                && Auth::user()->hasPermission($isLocked ? UserPermission::LockMonth : UserPermission::UnlockMonth),
+            403
+        );
     }
 
     /** @return array<int, int> */

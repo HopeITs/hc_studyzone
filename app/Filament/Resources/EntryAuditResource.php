@@ -2,8 +2,8 @@
 
 namespace App\Filament\Resources;
 
+use App\Enums\UserPermission;
 use App\Filament\Resources\EntryAuditResource\Pages\ListEntryAudits;
-use App\Enums\Roles;
 use App\Models\Center;
 use App\Models\Student;
 use App\Models\StudentEntry;
@@ -31,7 +31,7 @@ class EntryAuditResource extends Resource
 {
     protected static ?string $model = Activity::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-shield-exclamation';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-shield-exclamation';
 
     protected static ?string $navigationLabel = 'تتبع تعديلات الدخوليات';
 
@@ -41,7 +41,7 @@ class EntryAuditResource extends Resource
 
     protected static ?string $slug = 'entry-audit';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'إدارة النظام';
+    protected static string|\UnitEnum|null $navigationGroup = 'إدارة النظام';
 
     public static function getEloquentQuery(): Builder
     {
@@ -52,7 +52,7 @@ class EntryAuditResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return in_array(auth()->user()->role, [Roles::GeneralAdmin(), Roles::Observer()], true);
+        return (bool) auth()->user()?->hasPermission(UserPermission::ViewEntryAudit);
     }
 
     public static function table(Table $table): Table
@@ -94,13 +94,13 @@ class EntryAuditResource extends Resource
                 'created' => 'إضافة',
                 'updated' => 'تعديل',
                 'deleted' => 'حذف',
-                default   => $state,
+                default => $state,
             })
             ->color(fn (string $state) => match ($state) {
                 'created' => 'success',
                 'updated' => 'warning',
                 'deleted' => 'danger',
-                default   => 'gray',
+                default => 'gray',
             });
     }
 
@@ -142,16 +142,16 @@ class EntryAuditResource extends Resource
             ->formatStateUsing(fn (?int $state) => $state === null ? '-' : ($state > 0 ? "+{$state}" : (string) $state))
             ->color(fn (?int $state) => match (true) {
                 $state === null => 'gray',
-                $state >= 14    => 'danger',
-                $state >= 1     => 'warning',
-                $state <= -1    => 'info',
-                default         => 'success',
+                $state >= 14 => 'danger',
+                $state >= 1 => 'warning',
+                $state <= -1 => 'info',
+                default => 'success',
             })
             ->weight('bold')
             ->badge()
             ->sortable(query: function (Builder $query, string $direction): Builder {
                 return $query->orderByRaw(
-                    'DATEDIFF(created_at, COALESCE(entry_time_attr, entry_time_old)) ' . $direction
+                    'DATEDIFF(created_at, COALESCE(entry_time_attr, entry_time_old)) '.$direction
                 );
             });
     }
@@ -215,21 +215,21 @@ class EntryAuditResource extends Resource
                 }
 
                 $attributes = $record->properties['attributes'] ?? [];
-                $old        = $record->properties['old'] ?? [];
-                $parts      = [];
+                $old = $record->properties['old'] ?? [];
+                $parts = [];
 
                 if (($attributes['entry_time'] ?? null) !== ($old['entry_time'] ?? null) && isset($attributes['entry_time'], $old['entry_time'])) {
-                    $parts[] = 'التاريخ: ' . date('Y-m-d H:i', strtotime($old['entry_time'])) . ' ← ' . date('Y-m-d H:i', strtotime($attributes['entry_time']));
+                    $parts[] = 'التاريخ: '.date('Y-m-d H:i', strtotime($old['entry_time'])).' ← '.date('Y-m-d H:i', strtotime($attributes['entry_time']));
                 }
 
                 if (($attributes['center_id'] ?? null) !== ($old['center_id'] ?? null) && isset($attributes['center_id'], $old['center_id'])) {
                     $oldCenter = Center::find($old['center_id'])?->name ?? '؟';
                     $newCenter = Center::find($attributes['center_id'])?->name ?? '؟';
-                    $parts[]   = "المركز: {$oldCenter} ← {$newCenter}";
+                    $parts[] = "المركز: {$oldCenter} ← {$newCenter}";
                 }
 
                 if (($attributes['entry_type'] ?? null) !== ($old['entry_type'] ?? null) && isset($attributes['entry_type'], $old['entry_type'])) {
-                    $parts[] = 'النوع: ' . static::getEntryTypeLabel($old['entry_type']) . ' ← ' . static::getEntryTypeLabel($attributes['entry_type']);
+                    $parts[] = 'النوع: '.static::getEntryTypeLabel($old['entry_type']).' ← '.static::getEntryTypeLabel($attributes['entry_type']);
                 }
 
                 return $parts === [] ? 'تعديل على حقل آخر' : implode(' | ', $parts);
@@ -280,7 +280,7 @@ class EntryAuditResource extends Resource
                     ->minValue(0),
             ])
             ->indicateUsing(fn (array $data) => filled($data['min_gap_days'] ?? null)
-                ? ["min_gap_days" => "الفارق \u{2265} {$data['min_gap_days']} يوم"]
+                ? ['min_gap_days' => "الفارق \u{2265} {$data['min_gap_days']} يوم"]
                 : [])
             ->query(function (Builder $query, array $data): Builder {
                 $minDays = $data['min_gap_days'] ?? null;
@@ -308,26 +308,26 @@ class EntryAuditResource extends Resource
                 $indicators = [];
 
                 if (filled($data['from'] ?? null)) {
-                    $indicators['from'] = 'من: ' . $data['from'];
+                    $indicators['from'] = 'من: '.$data['from'];
                 }
 
                 if (filled($data['to'] ?? null)) {
-                    $indicators['to'] = 'إلى: ' . $data['to'];
+                    $indicators['to'] = 'إلى: '.$data['to'];
                 }
 
                 return $indicators;
             })
             ->query(function (Builder $query, array $data): Builder {
                 $from = $data['from'] ?? null;
-                $to   = $data['to'] ?? null;
+                $to = $data['to'] ?? null;
 
                 if (! $from && ! $to) {
                     return $query;
                 }
 
                 $timezone = config('app.timezone');
-                $fromUtc  = $from ? Carbon::parse($from, $timezone)->startOfDay()->utc() : null;
-                $toUtc    = $to ? Carbon::parse($to, $timezone)->endOfDay()->utc() : null;
+                $fromUtc = $from ? Carbon::parse($from, $timezone)->startOfDay()->utc() : null;
+                $toUtc = $to ? Carbon::parse($to, $timezone)->endOfDay()->utc() : null;
 
                 return $query->where(function (Builder $q) use ($fromUtc, $toUtc) {
                     $q->where(function (Builder $q2) use ($fromUtc, $toUtc) {
@@ -387,9 +387,9 @@ class EntryAuditResource extends Resource
             return 'N/A';
         }
 
-        $label = __('general.entry-types.' . (int) $value);
+        $label = __('general.entry-types.'.(int) $value);
 
-        return $label === 'general.entry-types.' . (int) $value ? (string) $value : $label;
+        return $label === 'general.entry-types.'.(int) $value ? (string) $value : $label;
     }
 
     public static function getPages(): array

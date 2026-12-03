@@ -495,6 +495,7 @@ class StudentResource extends Resource
             ->recordActions(self::tableActions())
             ->toolbarActions([
                 ExportBulkAction::make()
+                    ->visible(fn (): bool => (bool) auth()->user()?->hasPermission(UserPermission::ExportStudents))
                     ->exporter(StudentExporter::class)
                     ->formats([ExportFormat::Xlsx]),
                 BulkActionGroup::make([DeleteBulkAction::make()->authorize(fn (): bool => static::canDeleteAny())->authorizeIndividualRecords(fn (Student $record): bool => static::canDelete($record))])->hidden(fn () => auth()->user()->role === Roles::Observer()),
@@ -664,6 +665,7 @@ class StudentResource extends Resource
             'uuid' => $record->id,
             'url' => $url,
             'qrCode' => $qrCode,
+            'canDownload' => (bool) auth()->user()?->hasPermission(UserPermission::DownloadStudentQr),
         ]);
     }
 
@@ -770,7 +772,7 @@ class StudentResource extends Resource
         $isObserver = auth()->user()->role === Roles::Observer();
 
         return [
-            Action::make('view_qr_code')->label(__('general.labels.view_qr_code'))->icon('heroicon-o-qr-code')->modalHeading(__('general.labels.qr_code_modal_heading'))->modalContent(fn (Student $record) => self::qrCodeModalContent($record))->modalCancelAction(false)->modalSubmitAction(false)->hidden($isObserver),
+            Action::make('view_qr_code')->label(__('general.labels.view_qr_code'))->icon('heroicon-o-qr-code')->modalHeading(__('general.labels.qr_code_modal_heading'))->modalContent(fn (Student $record) => self::qrCodeModalContent($record))->modalCancelAction(false)->modalSubmitAction(false)->visible(fn (): bool => (bool) auth()->user()?->hasPermission(UserPermission::ViewStudentQr)),
             Action::make('create-entry')
                 ->label(__('general.labels.entry'))
                 ->icon('heroicon-o-document-text')

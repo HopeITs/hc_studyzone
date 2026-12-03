@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Enums\Roles;
+use App\Enums\UserPermission;
 use App\Models\Expense;
 use App\Support\FinanceAccess;
 use Illuminate\Support\Facades\Auth;
@@ -19,7 +20,7 @@ class ExpenseReceiptController extends Controller
 {
     public function __invoke(Expense $expense): Response
     {
-        abort_unless(FinanceAccess::allowed(), 403);
+        abort_unless(FinanceAccess::permits(UserPermission::DownloadExpenseReceipt), 403);
 
         $user = Auth::user();
 

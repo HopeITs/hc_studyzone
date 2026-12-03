@@ -4,6 +4,8 @@ namespace App\Filament\Resources;
 
 use App\Enums\InventoryUnit;
 use App\Enums\Roles;
+use App\Enums\UserPermission;
+use App\Filament\Concerns\AuthorizesThroughCanMethods;
 use App\Filament\Resources\InventoryItemResource\Pages\CreateInventoryItem;
 use App\Filament\Resources\InventoryItemResource\Pages\EditInventoryItem;
 use App\Filament\Resources\InventoryItemResource\Pages\ListInventoryItems;
@@ -41,6 +43,8 @@ use Illuminate\Validation\ValidationException;
 
 class InventoryItemResource extends Resource
 {
+    use AuthorizesThroughCanMethods;
+
     protected static ?string $model = InventoryItem::class;
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-archive-box';
@@ -138,14 +142,14 @@ class InventoryItemResource extends Resource
 
                         Select::make('center_id')
                             ->label(__('inventory.fields.center'))
-                            ->relationship('center', 'name')
+                            ->relationship('center', 'name', fn ($query) => FinanceAccess::centerQuery(Auth::user()))
                             ->searchable()
                             ->preload()
                             ->required()
                             // Stock movements reference the item's center: moving
                             // an item between centers would desync them.
                             ->disabledOn('edit')
-                            ->visible($isGeneralAdmin),
+                            ->visible($isGeneralAdmin || Auth::user()->role === Roles::CityAdmin()),
 
                         TextInput::make('supplier')
                             ->label(__('inventory.fields.supplier'))
@@ -358,7 +362,7 @@ class InventoryItemResource extends Resource
     {
         return Section::make(__('inventory.sections.opening'))
             ->description(__('inventory.sections.opening_hint'))
-            ->visibleOn('create')
+            ->visible(fn (string $operation): bool => $operation === 'create' && static::canRecordPurchase())
             ->schema([
                 ToggleButtons::make('opening_buy_by')
                     ->label(__('inventory.fields.buy_by'))
@@ -426,9 +430,10 @@ class InventoryItemResource extends Resource
             ])->columns(3);
     }
 
-    public static function canManageStock(): bool
+    /** Same permission as the purchase window, for the create page's «bought now» section too. */
+    public static function canRecordPurchase(): bool
     {
-        return in_array(Auth::user()?->role, [Roles::GeneralAdmin(), Roles::CenterAdmin()], true);
+        return FinanceAccess::permits(UserPermission::RecordInventoryPurchase);
     }
 
     /** The «إضافة شراء» window: on each table row and on the item's edit page. */
@@ -438,7 +443,7 @@ class InventoryItemResource extends Resource
             ->label(__('inventory.actions.add_purchase'))
             ->icon('heroicon-o-arrow-down-tray')
             ->color('success')
-            ->visible(fn () => static::canManageStock())
+            ->visible(fn (): bool => static::canRecordPurchase())
             ->modalHeading(__('inventory.actions.add_purchase'))
             ->modalDescription(fn (InventoryItem $record) => $record->name)
             ->schema(fn (InventoryItem $record) => [
@@ -566,7 +571,6 @@ class InventoryItemResource extends Resource
         $user = Auth::user();
         $isGeneralAdmin = $user->role === Roles::GeneralAdmin();
         $isCityAdmin = $user->role === Roles::CityAdmin();
-        $canManage = $isGeneralAdmin || $user->role === Roles::CenterAdmin();
 
         return $table
             ->modifyQueryUsing(fn (Builder $query) => $query
@@ -721,7 +725,7 @@ class InventoryItemResource extends Resource
                     ->label(__('inventory.actions.adjustment'))
                     ->icon('heroicon-o-adjustments-horizontal')
                     ->color('warning')
-                    ->visible(fn () => $canManage)
+                    ->visible(fn (): bool => FinanceAccess::permits(UserPermission::AdjustInventory))
                     ->modalHeading(__('inventory.actions.adjustment'))
                     ->schema([
                         TextInput::make('counted_quantity')
@@ -768,15 +772,13 @@ class InventoryItemResource extends Resource
                             ->send();
                     }),
 
-                EditAction::make()
-                    ->visible(fn () => $canManage),
+                EditAction::make(),
 
-                DeleteAction::make()
-                    ->visible(fn () => $isGeneralAdmin),
+                DeleteAction::make(),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make()->visible(fn () => $isGeneralAdmin),
+                    DeleteBulkAction::make(),
                 ]),
             ]);
     }
@@ -799,33 +801,26 @@ class InventoryItemResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return FinanceAccess::allowed() && in_array(Auth::user()->role, [
-            Roles::GeneralAdmin(),
-            Roles::CityAdmin(),
-            Roles::CenterAdmin(),
-            Roles::Observer(),
-            Roles::Cashier(),
-        ], true);
+        return FinanceAccess::permits(UserPermission::ViewInventory);
     }
 
     public static function canCreate(): bool
     {
-        return FinanceAccess::allowed() && in_array(Auth::user()->role, [
-            Roles::GeneralAdmin(),
-            Roles::CenterAdmin(),
-        ], true);
+        return FinanceAccess::permits(UserPermission::CreateInventoryItem);
     }
 
     public static function canEdit($record): bool
     {
-        return FinanceAccess::allowed() && in_array(Auth::user()->role, [
-            Roles::GeneralAdmin(),
-            Roles::CenterAdmin(),
-        ], true);
+        return FinanceAccess::permits(UserPermission::EditInventoryItem);
     }
 
     public static function canDelete($record): bool
     {
-        return FinanceAccess::allowed() && Auth::user()->role === Roles::GeneralAdmin();
+        return FinanceAccess::permits(UserPermission::DeleteInventoryItem);
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        return FinanceAccess::permits(UserPermission::DeleteInventoryItem);
     }
 }
