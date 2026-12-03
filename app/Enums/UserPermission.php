@@ -224,7 +224,7 @@ enum UserPermission: string
 
             self::ViewStudentQr, self::DownloadStudentQr => [$ga, $city, $center, $meal],
 
-            self::EditService, self::ViewServicePrices, self::CreateServicePrice => [$ga, $city],
+            self::EditService, self::ViewServicePrices, self::CreateServicePrice, self::ViewCenters => [$ga, $city],
 
             // Center admins sell and collect at their own center's point of sale.
             self::ViewInvoices, self::CreateInvoice, self::PrintInvoice => [$ga, $city, $center, $cashier],

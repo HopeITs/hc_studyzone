@@ -3,11 +3,7 @@
 namespace App\Filament\Resources\StudentResource\Pages;
 
 use App\Enums\EntryPurpose;
-use Filament\Schemas\Schema;
-use Filament\Schemas\Components\Fieldset;
-use Carbon\Carbon;
-use Filament\Schemas\Components\Grid;
-use Filament\Actions\Action;
+use App\Enums\EntryType;
 use App\Enums\Roles;
 use App\Filament\Resources\EntryResource;
 use App\Filament\Resources\StudentResource;
@@ -20,6 +16,8 @@ use App\Models\ServiceCategory;
 use App\Models\ServicePrice;
 use App\Models\StudentEntry;
 use App\Services\EntryInvoiceService;
+use Carbon\Carbon;
+use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Hidden;
@@ -31,6 +29,9 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
+use Filament\Schemas\Components\Fieldset;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Schema;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -75,15 +76,24 @@ class CreateStudentEntry extends Page
             $this->fillFormForEdit();
         } else {
             abort_unless(EntryResource::canCreateForStudent($this->record), 403);
+            $entryType = $this->initialEntryType();
+
             $this->form->fill([
                 'center_id' => $this->initialCenterId(),
-                'entry_type' => 1,
-                'purpose' => EntryPurpose::Studying(),
+                'entry_type' => $entryType,
+                'purpose' => EntryPurpose::defaultFor($entryType),
                 'entry_time' => now(),
                 'services' => [],
                 'day_services' => [],
             ]);
         }
+    }
+
+    /** The admission category picked at the point of sale (?entry_type=), else daily. */
+    protected function initialEntryType(): int
+    {
+        return EntryType::tryFrom(request()->integer('entry_type', EntryType::Daily()))?->value
+            ?? EntryType::Daily();
     }
 
     protected function initialCenterId(): ?int
@@ -219,7 +229,7 @@ class CreateStudentEntry extends Page
                 Fieldset::make('الخدمات المطلوبة')
                     ->schema([
 
-                            CheckboxList::make('day_services')
+                        CheckboxList::make('day_services')
                             ->label(__('general.labels.one_time_daily_services'))
                             ->options(function (callable $get) {
                                 $centerId = $get('center_id')
@@ -281,7 +291,7 @@ class CreateStudentEntry extends Page
                             ->schema([
                                 Grid::make()
                                     ->schema([
-                                            Select::make('category_id')
+                                        Select::make('category_id')
                                             ->label(__('general.labels.category'))
                                             ->placeholder(__('general.labels.select_category_first'))
                                             ->options(function (callable $get) {
@@ -332,7 +342,7 @@ class CreateStudentEntry extends Page
                                                 $set('subtotal', 0);
                                             }),
 
-                                            Select::make('service_id')
+                                        Select::make('service_id')
                                             ->label(__('general.labels.service'))
                                             ->placeholder(__('general.labels.select_category_first'))
                                             ->options(function (callable $get) {
@@ -391,7 +401,7 @@ class CreateStudentEntry extends Page
                                                 }
                                             }),
 
-                                            TextInput::make('amount')
+                                        TextInput::make('amount')
                                             ->label(__('general.labels.quantity'))
                                             ->placeholder('1')
                                             ->numeric()
@@ -668,7 +678,7 @@ class CreateStudentEntry extends Page
         }
 
         // 4. Update the StudentEntry record
-        if (!empty($entryUpdates)) {
+        if (! empty($entryUpdates)) {
             $entry->update($entryUpdates);
         }
 

@@ -75,6 +75,7 @@ class EntryResource extends Resource
         $query = parent::getEloquentQuery()->with([
             'student.studentEducations',
             'center.city',
+            'services.service',
         ]);
 
         return match (true) {
@@ -178,7 +179,8 @@ class EntryResource extends Resource
                 TextColumn::make('entry_type')
                     ->label(__('general.labels.entry_type'))
                     ->sortable()
-                    ->formatStateUsing(fn ($state) => __('general.entry-types.'.$state)),
+                    ->formatStateUsing(fn ($state, $record) => \App\Support\MonthlySubscription::typeLabel((int) $state, $record->monthly_status ?? null))
+                    ->color(fn ($record): ?string => ($record->monthly_status ?? null) === \App\Support\MonthlySubscription::COVERED ? 'info' : null),
 
                 TextColumn::make('purpose')
                     ->label(__('general.labels.purpose'))
@@ -251,6 +253,16 @@ class EntryResource extends Resource
                     ->formatStateUsing(fn ($record) => $record->services_list ?? '-')
                     ->toggleable(),
 
+                TextColumn::make('admission_fee')
+                    ->label(__('general.admission_categories.entry_fee'))
+                    ->state(fn ($record): string => match (true) {
+                        $record->monthly_status === \App\Support\MonthlySubscription::COVERED => __('general.admission_categories.covered_short'),
+                        $record->admission_fee !== null => $record->admission_fee.' SYP',
+                        default => '-',
+                    })
+                    ->extraAttributes(['class' => 'donor-hide'])
+                    ->toggleable(),
+
                 TextColumn::make('total_amount')
                     ->label(__('general.labels.total'))
                     ->formatStateUsing(fn ($record) => $record->total_amount.' SYP')
@@ -310,6 +322,15 @@ class EntryResource extends Resource
                     ->searchable()
                     ->multiple()
                     ->preload()
+                    ->columnSpan(1),
+
+                SelectFilter::make('monthly_status')
+                    ->label(__('general.admission_categories.subscription_filter'))
+                    ->options([
+                        \App\Support\MonthlySubscription::CHARGED => __('general.admission_categories.monthly_charged'),
+                        \App\Support\MonthlySubscription::COVERED => __('general.admission_categories.monthly_covered'),
+                    ])
+                    ->visible(fn (): bool => \Illuminate\Support\Facades\Schema::hasColumn('student_entries', 'monthly_status'))
                     ->columnSpan(1),
 
                 SelectFilter::make('purpose')

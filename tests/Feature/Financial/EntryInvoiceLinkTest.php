@@ -141,10 +141,13 @@ it('warns for every sale without a visit, including ordinary items', function ()
     Filament::setCurrentPanel(Filament::getPanel('admin'));
     $item = InventoryItem::factory()->create(['center_id' => $this->center->id, 'category' => 'Retail']);
 
+    // Internet is sold to registered students only: one with no visit today.
+    $studentWithoutVisit = Student::factory()->create(['street_id' => $this->student->street_id]);
+
     $pos = Livewire::test(PointOfSale::class)
         ->set('centerId', $this->center->id)
-        ->set('beneficiaryName', 'Walk-in customer')
         ->call('addToCart', 's-'.$this->internet->id)
+        ->call('selectStudent', (string) $studentWithoutVisit->id)
         ->call('saveUnpaid')
         ->assertActionMounted('confirmNoEntry');
 
