@@ -17,7 +17,7 @@
     <div class="sz-pos-grid">
         {{-- Catalog --}}
         <div class="space-y-4">
-            @if ($this->isGeneralAdmin())
+            @if ($this->canSelectCenter())
                 <x-filament::section>
                     <label for="pos-center" class="mb-2 block text-sm font-medium text-gray-950 dark:text-white">
                         {{ __('pos.fields.center') }}
@@ -405,6 +405,7 @@
                             color="secondary"
                             icon="heroicon-o-banknotes"
                             wire:click="collect"
+                            :disabled="! $this->canIssueInvoice() || ! $this->canCollectPayment()"
                             wire:loading.attr="disabled"
                             class="dark:ring-1 dark:ring-[#939598]"
                         >
@@ -415,6 +416,7 @@
                             color="primary"
                             icon="heroicon-o-clock"
                             wire:click="saveUnpaid"
+                            :disabled="! $this->canIssueInvoice() || ! $this->canSaveUnpaidInvoice()"
                             wire:loading.attr="disabled"
                         >
                             {{ __('pos.actions.save_unpaid') }}

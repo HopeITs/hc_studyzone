@@ -14,6 +14,7 @@ use App\Models\ServicePrice;
 use App\Models\StockMovement;
 use App\Models\Student;
 use App\Models\User;
+use App\Support\FinanceAccess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -264,7 +265,8 @@ class PosService
 
         $centerBound = in_array($user->role, [Roles::CenterAdmin(), Roles::Cashier()], true);
 
-        if ($centerBound && $user->center_id !== null && (int) $user->center_id !== $centerId) {
+        if (($centerBound && $user->center_id !== null && (int) $user->center_id !== $centerId)
+            || ($user->role === Roles::CityAdmin() && ! FinanceAccess::canUseCenter($user, $centerId))) {
             throw ValidationException::withMessages([
                 'pos' => __('pos.errors.center_mismatch'),
             ]);

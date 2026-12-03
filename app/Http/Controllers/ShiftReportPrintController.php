@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Enums\CashShiftStatus;
 use App\Enums\InvoiceStatus;
 use App\Enums\Roles;
+use App\Enums\UserPermission;
 use App\Models\CashShift;
 use App\Support\FinanceAccess;
 use Illuminate\Contracts\View\View;
@@ -16,7 +17,7 @@ class ShiftReportPrintController extends Controller
 {
     public function __invoke(CashShift $shift): View
     {
-        abort_unless(FinanceAccess::allowed(), 403);
+        abort_unless(FinanceAccess::permits(UserPermission::PrintShiftReport), 403);
 
         $user = Auth::user();
 

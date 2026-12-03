@@ -2,9 +2,8 @@
 
 namespace App\Filament\Resources;
 
+use App\Enums\UserPermission;
 use App\Filament\Resources\LockedMonthResource\Pages\ListLockedMonths;
-use App\Enums\Roles;
-use App\Filament\Resources\LockedMonthResource\Pages;
 use App\Models\LockedMonth;
 use Filament\Resources\Resource;
 use Illuminate\Database\Eloquent\Model;
@@ -13,9 +12,9 @@ class LockedMonthResource extends Resource
 {
     protected static ?string $model = LockedMonth::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-lock-closed';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-lock-closed';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'إدارة النظام';
+    protected static string|\UnitEnum|null $navigationGroup = 'إدارة النظام';
 
     protected static ?int $navigationSort = 60;
 
@@ -38,7 +37,7 @@ class LockedMonthResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return auth()->user()->role === Roles::GeneralAdmin();
+        return (bool) auth()->user()?->hasPermission(UserPermission::ViewLockedMonths);
     }
 
     public static function canCreate(): bool

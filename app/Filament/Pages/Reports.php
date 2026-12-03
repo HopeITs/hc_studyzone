@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Enums\Roles;
+use App\Enums\UserPermission;
 use App\Models\Center;
 use App\Models\City;
 use App\Models\Education;
@@ -65,15 +66,7 @@ class Reports extends Page
 
     public static function canAccess(): bool
     {
-        $user = Auth::user();
-
-        return $user && in_array($user->role, [
-            Roles::GeneralAdmin(),
-            Roles::CityAdmin(),
-            Roles::CenterAdmin(),
-            Roles::MealAdmin(),
-            Roles::Observer(),
-        ], true);
+        return (bool) Auth::user()?->hasPermission(UserPermission::ViewReports);
     }
 
     public static function shouldRegisterNavigation(): bool
@@ -370,6 +363,7 @@ class Reports extends Page
             Action::make('export_students_by_entry_period')
                 ->label(__('general.labels.export_students_period'))
                 ->color('primary')
+                ->visible(fn (): bool => (bool) Auth::user()?->hasPermission(UserPermission::ExportReportStudents))
                 ->schema([
                     CheckboxList::make('columns')
                         ->label(__('general.labels.columns_to_export'))

@@ -3,6 +3,8 @@
 namespace App\Filament\Resources;
 
 use App\Enums\Roles;
+use App\Enums\UserPermission;
+use App\Filament\Concerns\AuthorizesWithPermissions;
 use App\Filament\Forms\Components\TranslatableFields;
 use App\Filament\Resources\CenterResource\Pages\ListCenters;
 use App\Models\Center;
@@ -28,6 +30,7 @@ use LaraZeus\SpatieTranslatable\Resources\Concerns\Translatable;
 
 class CenterResource extends Resource
 {
+    use AuthorizesWithPermissions;
     use Translatable;
 
     protected static ?string $model = Center::class;
@@ -51,15 +54,25 @@ class CenterResource extends Resource
         return __('general.labels.centers');
     }
 
-    public static function canCreate(): bool
+    protected static function permissionMap(): array
     {
-        return auth()->user()->role !== Roles::Observer()
-            && auth()->user()->role !== Roles::Cashier();
+        return [
+            'view' => UserPermission::ViewCenters,
+            'create' => UserPermission::CreateCenter,
+            'edit' => UserPermission::EditCenter,
+            'delete' => UserPermission::DeleteCenter,
+        ];
     }
 
-    public static function canViewAny(): bool
+    protected static function scopeForUser(Builder $query): Builder
     {
-        return auth()->user()->role === Roles::GeneralAdmin();
+        $user = auth()->user();
+
+        return match ((int) $user?->role) {
+            Roles::CityAdmin() => $query->where('city_id', $user->city_id),
+            Roles::CenterAdmin() => $query->whereKey($user->center_id),
+            default => $query,
+        };
     }
 
     public static function form(Schema $schema): Schema
@@ -70,7 +83,8 @@ class CenterResource extends Resource
             TextInput::make('order')->integer()->required(),
 
             Select::make('city_id')
-                ->relationship('city', 'name')
+                ->relationship('city', 'name', fn (Builder $query): Builder => static::scopeToUserCity($query, 'id'))
+                ->rules(fn (): array => static::assignableCityRules())
                 ->required(),
             TextInput::make('address')->required()->columnSpanFull(),
             Section::make(__('general.labels.center_equipment'))
@@ -144,15 +158,15 @@ class CenterResource extends Resource
                 TextColumn::make('phone'),
                 TextColumn::make('entries_count')->counts('entries')->label(__('general.labels.total_entries_count'))->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('users_count')->counts('users')->label(__('general.labels.employees_count'))->sortable()->toggleable(isToggledHiddenByDefault: true),
-                CheckboxColumn::make('is_active')->disabled(fn () => auth()->user()->role === Roles::Observer()), TextColumn::make('address')->sortable()->searchable()->toggleable(isToggledHiddenByDefault: true)])
+                CheckboxColumn::make('is_active')->disabled(fn (Center $record): bool => ! static::canEdit($record)), TextColumn::make('address')->sortable()->searchable()->toggleable(isToggledHiddenByDefault: true)])
             ->filters([
                 SelectFilter::make('city_id')
                     ->label(__('general.labels.filter_by_city'))
-                    ->options(City::all()->pluck('name', 'id'))
+                    ->options(fn () => static::scopeToUserCity(City::query(), 'id')->pluck('name', 'id'))
                     ->searchable(),
             ])
-            ->recordActions([ActionGroup::make([ViewAction::make(), EditAction::make()->hidden(fn () => auth()->user()->role === Roles::Observer()), DeleteAction::make()->hidden(fn () => auth()->user()->role === Roles::Observer())])->icon('heroicon-m-ellipsis-horizontal')])
-            ->toolbarActions([BulkActionGroup::make([DeleteBulkAction::make()->hidden(fn () => auth()->user()->role === Roles::Observer())])->hidden(fn () => auth()->user()->role === Roles::Observer())]);
+            ->recordActions([ActionGroup::make([ViewAction::make(), EditAction::make(), DeleteAction::make()])->icon('heroicon-m-ellipsis-horizontal')])
+            ->toolbarActions([BulkActionGroup::make([DeleteBulkAction::make()])]);
     }
 
     public static function getRelations(): array

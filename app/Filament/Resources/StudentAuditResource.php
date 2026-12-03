@@ -2,8 +2,8 @@
 
 namespace App\Filament\Resources;
 
+use App\Enums\UserPermission;
 use App\Filament\Resources\StudentAuditResource\Pages\ListStudentAudits;
-use App\Enums\Roles;
 use App\Models\Street;
 use App\Models\Student;
 use Filament\Forms\Components\CheckboxList;
@@ -29,7 +29,7 @@ class StudentAuditResource extends Resource
 {
     protected static ?string $model = Activity::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-user-circle';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-user-circle';
 
     protected static ?string $navigationLabel = 'تتبع تعديلات الطلاب';
 
@@ -39,7 +39,7 @@ class StudentAuditResource extends Resource
 
     protected static ?string $slug = 'student-audit';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'إدارة النظام';
+    protected static string|\UnitEnum|null $navigationGroup = 'إدارة النظام';
 
     public static function getEloquentQuery(): Builder
     {
@@ -50,7 +50,7 @@ class StudentAuditResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return in_array(auth()->user()->role, [Roles::GeneralAdmin(), Roles::Observer()], true);
+        return (bool) auth()->user()?->hasPermission(UserPermission::ViewStudentAudit);
     }
 
     public static function table(Table $table): Table
@@ -89,13 +89,13 @@ class StudentAuditResource extends Resource
                 'created' => 'إضافة',
                 'updated' => 'تعديل',
                 'deleted' => 'حذف',
-                default   => $state,
+                default => $state,
             })
             ->color(fn (string $state) => match ($state) {
                 'created' => 'success',
                 'updated' => 'warning',
                 'deleted' => 'danger',
-                default   => 'gray',
+                default => 'gray',
             });
     }
 
@@ -114,7 +114,7 @@ class StudentAuditResource extends Resource
             ->state(function ($record) {
                 $data = static::currentData($record);
 
-                $name = trim(($data['firstname'] ?? '') . ' ' . ($data['father_name'] ?? '') . ' ' . ($data['lastname'] ?? ''));
+                $name = trim(($data['firstname'] ?? '').' '.($data['father_name'] ?? '').' '.($data['lastname'] ?? ''));
 
                 return $name !== '' ? $name : '-';
             });
@@ -146,14 +146,14 @@ class StudentAuditResource extends Resource
     private static function getChangeDetailsColumn(): TextColumn
     {
         $trackedFields = [
-            'firstname'    => 'الاسم الأول',
-            'father_name'  => 'اسم الأب',
-            'lastname'     => 'العائلة',
-            'nationality'  => 'الجنسية',
+            'firstname' => 'الاسم الأول',
+            'father_name' => 'اسم الأب',
+            'lastname' => 'العائلة',
+            'nationality' => 'الجنسية',
             'national_number' => 'الرقم الوطني',
-            'phone'        => 'الهاتف',
-            'is_active'    => 'نشط',
-            'is_student'   => 'طالب',
+            'phone' => 'الهاتف',
+            'is_active' => 'نشط',
+            'is_student' => 'طالب',
         ];
 
         return TextColumn::make('change_details')
@@ -165,8 +165,8 @@ class StudentAuditResource extends Resource
                 }
 
                 $attributes = $record->properties['attributes'] ?? [];
-                $old        = $record->properties['old'] ?? [];
-                $parts      = [];
+                $old = $record->properties['old'] ?? [];
+                $parts = [];
 
                 foreach ($trackedFields as $key => $label) {
                     if (! array_key_exists($key, $attributes) || ! array_key_exists($key, $old)) {
@@ -232,18 +232,18 @@ class StudentAuditResource extends Resource
                 $indicators = [];
 
                 if (filled($data['from'] ?? null)) {
-                    $indicators['from'] = 'من: ' . $data['from'];
+                    $indicators['from'] = 'من: '.$data['from'];
                 }
 
                 if (filled($data['to'] ?? null)) {
-                    $indicators['to'] = 'إلى: ' . $data['to'];
+                    $indicators['to'] = 'إلى: '.$data['to'];
                 }
 
                 return $indicators;
             })
             ->query(function (Builder $query, array $data): Builder {
                 $from = $data['from'] ?? null;
-                $to   = $data['to'] ?? null;
+                $to = $data['to'] ?? null;
 
                 return $query
                     ->when($from, fn (Builder $q, $date) => $q->whereDate('created_at', '>=', $date))

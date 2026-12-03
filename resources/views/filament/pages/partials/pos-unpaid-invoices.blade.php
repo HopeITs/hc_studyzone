@@ -17,15 +17,17 @@
                         </p>
                     </div>
 
-                    <x-filament::button
-                        size="sm"
-                        color="secondary"
-                        icon="heroicon-o-banknotes"
-                        wire:click="collectInvoice({{ $invoice->id }})"
-                        wire:loading.attr="disabled"
-                    >
-                        {{ __('invoices.actions.collect') }}
-                    </x-filament::button>
+                    @if ($canCollect)
+                        <x-filament::button
+                            size="sm"
+                            color="secondary"
+                            icon="heroicon-o-banknotes"
+                            wire:click="collectInvoice({{ $invoice->id }})"
+                            wire:loading.attr="disabled"
+                        >
+                            {{ __('invoices.actions.collect') }}
+                        </x-filament::button>
+                    @endif
 
                     @if ($canCancel)
                         <x-filament::button
