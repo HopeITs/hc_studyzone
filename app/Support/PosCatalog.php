@@ -64,6 +64,10 @@ final class PosCatalog
         'حلويات' => self::FOOD,
         'وجبات' => self::FOOD,
         'مأكولات خفيفة' => self::FOOD,
+        // The categories the centers actually use for their buffet stock.
+        'بوفيه' => self::FOOD,
+        'أجنبي' => self::FOOD,
+        'كاسة' => self::DRINKS,
     ];
 
     /** The tab of a service. Unknown references fall into «خدمات». */

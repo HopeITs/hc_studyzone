@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages;
 
-use App\Enums\ExpenseType;
 use App\Enums\Roles;
 use App\Enums\UserPermission;
+use App\Filament\Resources\EntryResource;
 use App\Models\Center;
 use App\Services\FinanceReportService;
 use App\Support\FinanceAccess;
@@ -24,6 +24,11 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Livewire\WithPagination;
 
+/**
+ * The financial report, laid out like the old Java "أرشيف المواد" report the
+ * team is used to: headline totals, then what was sold grouped by type with
+ * quantities, then the expenses. It never shows a student's name.
+ */
 class FinancialReport extends Page
 {
     use InteractsWithActions;
@@ -44,12 +49,12 @@ class FinancialReport extends Page
         'from' => null,
         'to' => null,
         'center_ids' => [],
-        'movement' => 'all',
-        'category' => null,
     ];
 
     /** Per-request caches so Blade can reference totals/rows repeatedly without re-querying. */
     protected ?array $cachedTotals = null;
+
+    protected ?array $cachedArchive = null;
 
     protected ?LengthAwarePaginator $cachedRows = null;
 
@@ -81,14 +86,13 @@ class FinancialReport extends Page
         $this->form->fill($this->defaultFilterValues());
     }
 
+    /** Today by default: the report is read at the end of the day. */
     protected function defaultFilterValues(): array
     {
         return [
-            'from' => now()->startOfMonth()->toDateString(),
-            'to' => now()->endOfMonth()->toDateString(),
+            'from' => now()->toDateString(),
+            'to' => now()->toDateString(),
             'center_ids' => [],
-            'movement' => 'all',
-            'category' => null,
         ];
     }
 
@@ -127,28 +131,8 @@ class FinancialReport extends Page
                             ->hidden($isCenterAdmin)
                             ->default([])
                             ->columnSpan(1),
-
-                        Select::make('movement')
-                            ->label(__('reports.filters.movement'))
-                            ->options([
-                                'all' => __('reports.filters.movements.all'),
-                                'income' => __('reports.filters.movements.income'),
-                                'expenses' => __('reports.filters.movements.expenses'),
-                            ])
-                            ->default('all')
-                            ->selectablePlaceholder(false)
-                            ->live()
-                            ->columnSpan(1),
-
-                        Select::make('category')
-                            ->label(__('reports.filters.category'))
-                            ->options($this->categoryOptions())
-                            ->placeholder(__('reports.filters.all_categories'))
-                            ->searchable()
-                            ->live()
-                            ->columnSpan(1),
                     ])
-                    ->columns(2),
+                    ->columns(3),
             ])
             ->statePath('data');
     }
@@ -159,31 +143,6 @@ class FinancialReport extends Page
         if (str_starts_with($property, 'data.')) {
             $this->resetPage();
         }
-    }
-
-    /**
-     * Category options grouped as income categories + expense types.
-     *
-     * @return array<string, array<string, string>>
-     */
-    protected function categoryOptions(): array
-    {
-        $sales = collect(FinanceReportService::SALES_CATEGORIES)
-            ->mapWithKeys(fn (string $category) => [$category => $category])
-            ->all();
-
-        $expenses = collect(ExpenseType::cases())
-            ->mapWithKeys(fn (ExpenseType $type) => [$type->value => __('finance.expense_types.'.$type->value)])
-            ->all();
-
-        return [
-            __('reports.filters.income_categories') => $sales + [
-                FinanceReportService::UNCLASSIFIED_INCOME => __('general.unclassified_income'),
-                FinanceReportService::ADMISSION_DAILY => __('reports.admission.'.FinanceReportService::ADMISSION_DAILY),
-                FinanceReportService::ADMISSION_MONTHLY => __('reports.admission.'.FinanceReportService::ADMISSION_MONTHLY),
-            ],
-            __('reports.filters.expense_categories') => $expenses,
-        ];
     }
 
     /**
@@ -217,7 +176,7 @@ class FinancialReport extends Page
      *
      * @return array<int, int>|null
      */
-    protected function allowedCenterIds(): ?array
+    protected static function allowedCenterIds(): ?array
     {
         $user = Auth::user();
 
@@ -239,6 +198,33 @@ class FinancialReport extends Page
     }
 
     /**
+     * The picked centers clamped to what the current user may see. Empty means
+     * all centers for an unrestricted user, and all of the user's own centers
+     * otherwise — never all centers.
+     *
+     * @param  array<int, mixed>  $selected
+     * @return array<int, int>
+     */
+    public static function clampCenterIds(array $selected): array
+    {
+        $selected = collect($selected)
+            ->filter(fn ($id) => $id !== null && $id !== '')
+            ->map(fn ($id) => (int) $id)
+            ->values()
+            ->all();
+
+        $allowed = static::allowedCenterIds();
+
+        if ($allowed === null) {
+            return $selected;
+        }
+
+        $centerIds = array_values(array_intersect($selected, $allowed));
+
+        return $centerIds === [] ? $allowed : $centerIds;
+    }
+
+    /**
      * Filters for FinanceReportService, with center_ids clamped server-side
      * to the user's allowed set regardless of what the form submitted.
      */
@@ -246,49 +232,12 @@ class FinancialReport extends Page
     {
         $state = $this->data ?? [];
 
-        $selected = collect((array) ($state['center_ids'] ?? []))
-            ->filter(fn ($id) => $id !== null && $id !== '')
-            ->map(fn ($id) => (int) $id)
-            ->values()
-            ->all();
-
-        $allowed = $this->allowedCenterIds();
-
-        if ($allowed === null) {
-            $centerIds = $selected; // Empty = all centers.
-        } else {
-            $centerIds = array_values(array_intersect($selected, $allowed));
-
-            // Empty = all of the user's allowed centers, never all centers.
-            if ($centerIds === []) {
-                $centerIds = $allowed;
-            }
-        }
-
-        $movement = (string) ($state['movement'] ?? 'all');
-
-        if (! in_array($movement, ['all', 'income', 'expenses'], true)) {
-            $movement = 'all';
-        }
-
-        $category = $state['category'] ?? null;
-        $validCategories = array_merge(
-            FinanceReportService::SALES_CATEGORIES,
-            [FinanceReportService::UNCLASSIFIED_INCOME],
-            FinanceReportService::ADMISSION_CATEGORIES,
-            ExpenseType::values(),
-        );
-
-        if (! in_array($category, $validCategories, true)) {
-            $category = null;
-        }
-
         return [
-            'from' => $state['from'] ?: null,
-            'to' => $state['to'] ?: null,
-            'center_ids' => $centerIds,
-            'movement' => $movement,
-            'category' => $category,
+            'from' => ($state['from'] ?? null) ?: null,
+            'to' => ($state['to'] ?? null) ?: null,
+            'center_ids' => static::clampCenterIds((array) ($state['center_ids'] ?? [])),
+            'movement' => 'all',
+            'category' => null,
         ];
     }
 
@@ -298,9 +247,17 @@ class FinancialReport extends Page
         return $this->cachedTotals ??= app(FinanceReportService::class)->unifiedTotals($this->filters());
     }
 
+    /** @return array<string, mixed> see FinanceReportService::materialsArchive() */
+    public function getArchiveProperty(): array
+    {
+        return $this->cachedArchive ??= app(FinanceReportService::class)->materialsArchive($this->filters());
+    }
+
+    /** The expenses of the period, for matching against the manager's receipts. */
     public function getRowsProperty(): LengthAwarePaginator
     {
-        return $this->cachedRows ??= app(FinanceReportService::class)->unifiedRows($this->filters());
+        return $this->cachedRows ??= app(FinanceReportService::class)
+            ->unifiedRows(['movement' => 'expenses'] + $this->filters());
     }
 
     /**
@@ -348,6 +305,48 @@ class FinancialReport extends Page
         return $names->isEmpty() ? __('reports.filters.all_centers') : $names->implode('، ');
     }
 
+    /**
+     * The entries page filtered to this report's period and centers, and to
+     * the given entry types when any.
+     *
+     * @param  array<int, int>  $entryTypes
+     */
+    public function entriesUrl(array $entryTypes = []): string
+    {
+        $filters = $this->filters();
+
+        $tableFilters = [
+            'entry_time' => [
+                'from' => $filters['from'] !== null ? $filters['from'].' 00:00:00' : null,
+                'to' => $filters['to'] !== null ? $filters['to'].' 23:59:59' : null,
+            ],
+        ];
+
+        $picked = collect((array) ($this->data['center_ids'] ?? []))->filter()->isNotEmpty();
+
+        if ($picked && ! in_array(Auth::user()->role, [Roles::CenterAdmin(), Roles::Cashier()], true)) {
+            $tableFilters['center_id'] = ['values' => array_map(strval(...), $filters['center_ids'])];
+        }
+
+        if ($entryTypes !== []) {
+            $tableFilters['entry_type'] = ['values' => array_map(strval(...), $entryTypes)];
+        }
+
+        return EntryResource::getUrl('index', ['filters' => $tableFilters]);
+    }
+
+    /** The 80mm end-of-day summary for this report's period and centers. */
+    public function dailySummaryUrl(): string
+    {
+        $filters = $this->filters();
+
+        return route('finance.daily-summary', array_filter([
+            'from' => $filters['from'],
+            'to' => $filters['to'],
+            'center_ids' => collect((array) ($this->data['center_ids'] ?? []))->filter()->values()->all(),
+        ], fn ($value) => $value !== null && $value !== []));
+    }
+
     public function oldCurrencyEnabled(): bool
     {
         return FinanceDisplay::enabled();
@@ -369,6 +368,13 @@ class FinancialReport extends Page
                 ->action(function (): void {
                     FinanceDisplay::toggle();
                 }),
+
+            Action::make('dailySummary')
+                ->label(__('reports.actions.daily_summary'))
+                ->icon('heroicon-o-receipt-percent')
+                ->color('gray')
+                ->visible(fn (): bool => FinanceAccess::permits(UserPermission::PrintFinancialReport))
+                ->url(fn (): string => $this->dailySummaryUrl(), shouldOpenInNewTab: true),
 
             Action::make('print')
                 ->label(__('reports.actions.print'))
