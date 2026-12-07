@@ -11,6 +11,7 @@ use App\Filament\Widgets\HourlyAverageChart;
 use App\Filament\Widgets\NewStudentsChart;
 use App\Filament\Widgets\StudentGenderChart;
 use App\Http\Controllers\ExpenseReceiptController;
+use App\Http\Controllers\FinanceDailySummaryController;
 use App\Http\Controllers\InvoicePrintController;
 use App\Http\Controllers\ShiftReportPrintController;
 use App\Http\Controllers\SocialLinkController;
@@ -37,6 +38,9 @@ Route::group(['middleware' => ['auth', EnsureUserIsActive::class]], function () 
 
     Route::get('/cash-shifts/{shift}/print', ShiftReportPrintController::class)
         ->name('cash-shifts.print');
+
+    Route::get('/finance/daily-summary', FinanceDailySummaryController::class)
+        ->name('finance.daily-summary');
 
     Route::get('/expenses/{expense}/receipt', ExpenseReceiptController::class)
         ->name('expenses.receipt');

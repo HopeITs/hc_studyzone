@@ -55,6 +55,63 @@ return [
     'actions' => [
         'old_currency' => 'Toggle old-currency display',
         'print' => 'Print',
+        'daily_summary' => 'Daily summary receipt',
+    ],
+
+    'cards' => [
+        'entries' => 'Entries',
+        'free_entries' => 'Free entries',
+        'drinks' => 'Drinks',
+        'food' => 'Food',
+        'details' => 'Details',
+    ],
+
+    'archive' => [
+        'title' => 'Materials archive',
+        'empty' => 'No sales or entries in this period',
+        'name' => 'Name',
+        'type' => 'Type',
+        'unit' => 'Unit',
+        'price' => 'Price',
+        'quantity' => 'Quantity',
+        'total' => 'Total',
+        'group_total' => ':group total',
+        'visit' => 'Visit',
+        'invoice' => 'Invoice',
+        'unitemized' => 'Invoices without item lines',
+        'footer' => [
+            'food' => 'Food',
+            'drinks' => 'Drinks',
+            'other' => 'Other',
+            'total' => 'Total',
+            'discounts' => 'Discounts',
+            'net' => 'Net after discounts',
+        ],
+    ],
+
+    'expenses' => [
+        'title' => 'Expenses',
+        'empty' => 'No expenses in this period',
+    ],
+
+    'summary' => [
+        'title' => 'Daily summary',
+        'date' => 'Date',
+        'center' => 'Center',
+        'quantity' => 'Qty',
+        'item' => 'Item',
+        'price' => 'Price',
+        'total' => 'Total',
+        'grand_total' => 'Grand total',
+        'discounts' => 'Discounts',
+        'income' => 'Net income',
+        'expenses' => 'Expenses',
+        'net' => 'Net',
+        'entries' => 'Entries',
+        'free_entries' => 'of which free',
+        'user' => 'Printed by',
+        'printed_at' => 'Printed at',
+        'empty' => 'No movements',
     ],
 
     'old_currency' => [
