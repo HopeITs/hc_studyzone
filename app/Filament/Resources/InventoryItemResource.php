@@ -22,9 +22,13 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -136,18 +140,6 @@ class InventoryItemResource extends Resource
                             ->label(__('inventory.fields.category'))
                             ->maxLength(255),
 
-                        Select::make('unit')
-                            ->label(__('inventory.fields.unit'))
-                            ->options(
-                                collect(InventoryUnit::cases())
-                                    ->mapWithKeys(fn (InventoryUnit $unit) => [
-                                        $unit->value => __('inventory.units.'.$unit->value),
-                                    ])
-                                    ->all()
-                            )
-                            ->default(InventoryUnit::default()->value)
-                            ->required(),
-
                         Select::make('center_id')
                             ->label(__('inventory.fields.center'))
                             ->relationship('center', 'name', fn ($query) => FinanceAccess::centerQuery(Auth::user()))
@@ -158,32 +150,6 @@ class InventoryItemResource extends Resource
                             // an item between centers would desync them.
                             ->disabledOn('edit')
                             ->visible($isGeneralAdmin || Auth::user()->role === Roles::CityAdmin()),
-
-                        TextInput::make('purchase_cost')
-                            ->label(__('inventory.fields.purchase_cost'))
-                            ->numeric()
-                            ->integer()
-                            ->minValue(0)
-                            ->default(0)
-                            ->suffix('SYP')
-                            ->helperText(__('inventory.helpers.old_currency')),
-
-                        TextInput::make('sale_price')
-                            ->label(__('inventory.fields.sale_price'))
-                            ->numeric()
-                            ->integer()
-                            ->minValue(0)
-                            ->default(0)
-                            ->suffix('SYP')
-                            ->helperText(__('inventory.helpers.old_currency')),
-
-                        TextInput::make('min_stock_threshold')
-                            ->label(__('inventory.fields.min_stock_threshold'))
-                            ->numeric()
-                            ->integer()
-                            ->minValue(0)
-                            ->default(0)
-                            ->required(),
 
                         TextInput::make('supplier')
                             ->label(__('inventory.fields.supplier'))
@@ -196,7 +162,408 @@ class InventoryItemResource extends Resource
                             ->label(__('inventory.fields.is_active'))
                             ->default(true),
                     ])->columns(2),
+
+                Section::make(__('inventory.sections.units'))
+                    ->description(__('inventory.sections.units_hint'))
+                    ->schema([
+                        Select::make('unit')
+                            ->label(__('inventory.fields.sale_unit'))
+                            ->options(InventoryUnit::options())
+                            ->default(InventoryUnit::default()->value)
+                            ->required()
+                            ->live(),
+
+                        Select::make('purchase_unit')
+                            ->label(__('inventory.fields.purchase_unit'))
+                            ->options(fn (Get $get) => collect(InventoryUnit::options())
+                                ->except(static::unitValue($get('unit')))
+                                ->all())
+                            ->placeholder(__('inventory.helpers.same_as_sale_unit'))
+                            ->live()
+                            // Start the count empty instead of the "no pack" value 1.
+                            ->afterStateUpdated(function (Get $get, Set $set): void {
+                                if ((int) $get('units_per_purchase') < 2) {
+                                    $set('units_per_purchase', null);
+                                }
+                            })
+                            // Buying in the selling unit is the same as no pack.
+                            ->dehydrateStateUsing(fn ($state, Get $get) => static::hasPack($get) ? static::unitValue($state) : null),
+
+                        TextInput::make('units_per_purchase')
+                            ->label(fn (Get $get) => __('inventory.fields.units_per_purchase', [
+                                'unit' => static::unitLabel($get('unit')),
+                                'pack' => static::unitLabel($get('purchase_unit')),
+                            ]))
+                            ->numeric()
+                            ->integer()
+                            // Only when there is a pack: the hidden field keeps 1 otherwise.
+                            ->minValue(fn (Get $get) => static::hasPack($get) ? 2 : null)
+                            ->default(1)
+                            ->suffix(fn (Get $get) => static::unitLabel($get('unit')))
+                            ->required(fn (Get $get) => static::hasPack($get))
+                            ->visible(fn (Get $get) => static::hasPack($get))
+                            ->live(debounce: 400)
+                            ->dehydratedWhenHidden()
+                            ->dehydrateStateUsing(fn ($state, Get $get) => static::hasPack($get) ? max(1, (int) $state) : 1),
+
+                        Callout::make(fn (Get $get) => static::hasPack($get)
+                            ? __('inventory.helpers.pack_summary', [
+                                'pack' => static::unitLabel($get('purchase_unit')),
+                                'count' => (int) $get('units_per_purchase'),
+                                'unit' => static::unitLabel($get('unit')),
+                            ])
+                            : __('inventory.helpers.no_pack_summary', [
+                                'unit' => static::unitLabel($get('unit')),
+                            ]))
+                            ->description(__('inventory.helpers.stock_in_sale_unit'))
+                            ->info()
+                            ->columnSpanFull(),
+                    ])->columns(3),
+
+                Section::make(__('inventory.sections.prices'))
+                    ->schema([
+                        TextInput::make('purchase_cost')
+                            ->label(fn (Get $get) => __('inventory.fields.purchase_cost_per', ['unit' => static::unitLabel($get('unit'))]))
+                            ->numeric()
+                            ->integer()
+                            ->minValue(0)
+                            ->default(0)
+                            ->suffix('SYP')
+                            ->live(debounce: 400)
+                            ->helperText(fn (Get $get) => static::hasPack($get)
+                                ? __('inventory.helpers.pack_cost', [
+                                    'pack' => static::unitLabel($get('purchase_unit')),
+                                    'cost' => number_format((int) $get('purchase_cost') * max(1, (int) $get('units_per_purchase'))),
+                                ])
+                                : __('inventory.helpers.old_currency')),
+
+                        TextInput::make('sale_price')
+                            ->label(fn (Get $get) => __('inventory.fields.sale_price_per', ['unit' => static::unitLabel($get('unit'))]))
+                            ->numeric()
+                            ->integer()
+                            ->minValue(0)
+                            ->default(0)
+                            ->suffix('SYP')
+                            ->helperText(__('inventory.helpers.old_currency')),
+
+                        TextInput::make('min_stock_threshold')
+                            ->label(fn (Get $get) => __('inventory.fields.min_stock_threshold_in', ['unit' => static::unitLabel($get('unit'))]))
+                            ->numeric()
+                            ->integer()
+                            ->minValue(0)
+                            ->default(0)
+                            ->required(),
+                    ])->columns(3),
+
+                static::openingPurchaseSection(),
             ]);
+    }
+
+    /** Select state may hold the enum (when filled from the model) or its value. */
+    protected static function unitValue(mixed $unit): ?string
+    {
+        if ($unit instanceof InventoryUnit) {
+            return $unit->value;
+        }
+
+        return filled($unit) ? (string) $unit : null;
+    }
+
+    protected static function unitLabel(mixed $unit): string
+    {
+        $value = static::unitValue($unit);
+
+        return $value !== null && ($case = InventoryUnit::tryFrom($value)) !== null ? $case->label() : '';
+    }
+
+    public static function buysByPack(Get $get, InventoryItem $item): bool
+    {
+        return $item->hasPurchasePack() && ($get('buy_by') ?? 'pack') === 'pack';
+    }
+
+    /** The amount field holds either the line total or the price of one unit/pack. */
+    public static function purchaseTotal(int $amount, int $count, string $priceMode): int
+    {
+        return $priceMode === 'each' ? $amount * $count : $amount;
+    }
+
+    /** Summary for the purchase window, read from its own fields. */
+    public static function purchaseSummary(Get $get, InventoryItem $item): string
+    {
+        $byPack = static::buysByPack($get, $item);
+
+        return static::purchaseSummaryText(
+            $item,
+            (int) $get('quantity'),
+            $byPack,
+            $byPack ? (int) $get('units_per_pack') : 1,
+            (int) $get('cost'),
+            $get('price_mode') ?? 'total',
+        );
+    }
+
+    /** "= 60 قطعة · سعر العلبة: 1,000 · كلفة القطعة ≈ 33 · الإجمالي: 2,000" */
+    public static function purchaseSummaryText(InventoryItem $item, int $count, bool $byPack, int $perPack, int $amount, string $priceMode): string
+    {
+        $count = max(0, $count);
+        $perPack = $byPack ? max(1, $perPack) : 1;
+        $units = $count * $perPack;
+        $total = static::purchaseTotal($amount, $count, $priceMode);
+
+        $parts = [__('inventory.summary.units', ['count' => number_format($units), 'unit' => $item->unit->label()])];
+
+        if ($total > 0 && $count > 0) {
+            if ($byPack) {
+                $parts[] = __('inventory.summary.pack_price', [
+                    'pack' => $item->purchase_unit->label(),
+                    'price' => number_format((int) round($total / $count)),
+                ]);
+            }
+
+            $parts[] = __('inventory.summary.unit_cost', [
+                'unit' => $item->unit->label(),
+                'price' => number_format((int) round($total / max(1, $units))),
+            ]);
+            $parts[] = __('inventory.summary.total', ['total' => number_format($total)]);
+        }
+
+        return implode(' · ', $parts);
+    }
+
+    /**
+     * An unsaved item built from the create form, so the "bought now" section
+     * can reuse the same pack logic and summary as the purchase window.
+     */
+    protected static function draftItem(Get $get): InventoryItem
+    {
+        $hasPack = static::hasPack($get);
+
+        return new InventoryItem([
+            'unit' => static::unitValue($get('unit')) ?? InventoryUnit::default()->value,
+            'purchase_unit' => $hasPack ? static::unitValue($get('purchase_unit')) : null,
+            'units_per_purchase' => $hasPack ? max(1, (int) $get('units_per_purchase')) : 1,
+        ]);
+    }
+
+    protected static function openingByPack(Get $get): bool
+    {
+        return static::draftItem($get)->hasPurchasePack() && ($get('opening_buy_by') ?? 'pack') === 'pack';
+    }
+
+    protected static function openingUnitLabel(Get $get): string
+    {
+        $item = static::draftItem($get);
+
+        return static::openingByPack($get) ? $item->purchase_unit->label() : $item->unit->label();
+    }
+
+    /** Create page only: record the first purchase together with the new item. */
+    protected static function openingPurchaseSection(): Section
+    {
+        return Section::make(__('inventory.sections.opening'))
+            ->description(__('inventory.sections.opening_hint'))
+            ->visible(fn (string $operation): bool => $operation === 'create' && static::canRecordPurchase())
+            ->schema([
+                ToggleButtons::make('opening_buy_by')
+                    ->label(__('inventory.fields.buy_by'))
+                    ->options(function (Get $get): array {
+                        $item = static::draftItem($get);
+
+                        return $item->hasPurchasePack() ? [
+                            'pack' => __('inventory.helpers.pack_short', [
+                                'pack' => $item->purchase_unit->label(),
+                                'count' => $item->units_per_purchase,
+                                'unit' => $item->unit->label(),
+                            ]),
+                            'unit' => $item->unit->label(),
+                        ] : [];
+                    })
+                    ->default('pack')
+                    ->inline()
+                    ->live()
+                    ->visible(fn (Get $get) => static::draftItem($get)->hasPurchasePack())
+                    ->columnSpanFull(),
+
+                TextInput::make('opening_quantity')
+                    ->label(fn (Get $get) => __('inventory.fields.quantity_in', ['unit' => static::openingUnitLabel($get)]))
+                    ->numeric()
+                    ->integer()
+                    ->minValue(1)
+                    ->live(debounce: 400),
+
+                ToggleButtons::make('opening_price_mode')
+                    ->label(__('inventory.fields.price_mode'))
+                    ->options(fn (Get $get) => [
+                        'total' => __('inventory.fields.total_cost'),
+                        'each' => __('inventory.fields.price_each', ['unit' => static::openingUnitLabel($get)]),
+                    ])
+                    ->default('total')
+                    ->inline()
+                    ->live(),
+
+                TextInput::make('opening_cost')
+                    ->label(fn (Get $get) => $get('opening_price_mode') === 'each'
+                        ? __('inventory.fields.price_each', ['unit' => static::openingUnitLabel($get)])
+                        : __('inventory.fields.total_cost'))
+                    ->numeric()
+                    ->integer()
+                    ->minValue(0)
+                    ->suffix('SYP')
+                    ->live(debounce: 400)
+                    ->required(fn (Get $get) => (int) $get('opening_quantity') > 0),
+
+                Callout::make(function (Get $get): string {
+                    $item = static::draftItem($get);
+
+                    return static::purchaseSummaryText(
+                        $item,
+                        (int) $get('opening_quantity'),
+                        static::openingByPack($get),
+                        $item->units_per_purchase,
+                        (int) $get('opening_cost'),
+                        $get('opening_price_mode') ?? 'total',
+                    );
+                })
+                    ->info()
+                    ->visible(fn (Get $get) => (int) $get('opening_quantity') > 0)
+                    ->columnSpanFull(),
+            ])->columns(3);
+    }
+
+    /** Same permission as the purchase window, for the create page's «bought now» section too. */
+    public static function canRecordPurchase(): bool
+    {
+        return FinanceAccess::permits(UserPermission::RecordInventoryPurchase);
+    }
+
+    /** The «إضافة شراء» window: on each table row and on the item's edit page. */
+    public static function purchaseAction(): Action
+    {
+        return Action::make('addPurchase')
+            ->label(__('inventory.actions.add_purchase'))
+            ->icon('heroicon-o-arrow-down-tray')
+            ->color('success')
+            ->visible(fn (): bool => static::canRecordPurchase())
+            ->modalHeading(__('inventory.actions.add_purchase'))
+            ->modalDescription(fn (InventoryItem $record) => $record->name)
+            ->schema(fn (InventoryItem $record) => [
+                ToggleButtons::make('buy_by')
+                    ->label(__('inventory.fields.buy_by'))
+                    ->options([
+                        'pack' => __('inventory.helpers.pack_short', [
+                            'pack' => $record->purchase_unit?->label(),
+                            'count' => $record->units_per_purchase,
+                            'unit' => $record->unit->label(),
+                        ]),
+                        'unit' => $record->unit->label(),
+                    ])
+                    ->default('pack')
+                    ->inline()
+                    ->live()
+                    ->visible($record->hasPurchasePack()),
+
+                TextInput::make('quantity')
+                    ->label(fn (Get $get) => __('inventory.fields.quantity_in', [
+                        'unit' => static::buysByPack($get, $record) ? $record->purchase_unit->label() : $record->unit->label(),
+                    ]))
+                    ->numeric()
+                    ->integer()
+                    ->minValue(1)
+                    ->live(debounce: 400)
+                    ->required(),
+
+                TextInput::make('units_per_pack')
+                    ->label(__('inventory.fields.units_per_purchase', [
+                        'unit' => $record->unit->label(),
+                        'pack' => $record->purchase_unit?->label(),
+                    ]))
+                    ->numeric()
+                    ->integer()
+                    ->minValue(1)
+                    ->default($record->units_per_purchase)
+                    ->suffix($record->unit->label())
+                    ->helperText(__('inventory.helpers.units_per_pack_once'))
+                    ->live(debounce: 400)
+                    ->visible(fn (Get $get) => static::buysByPack($get, $record))
+                    ->required(fn (Get $get) => static::buysByPack($get, $record)),
+
+                ToggleButtons::make('price_mode')
+                    ->label(__('inventory.fields.price_mode'))
+                    ->options(fn (Get $get) => [
+                        'total' => __('inventory.fields.total_cost'),
+                        'each' => __('inventory.fields.price_each', [
+                            'unit' => static::buysByPack($get, $record) ? $record->purchase_unit->label() : $record->unit->label(),
+                        ]),
+                    ])
+                    ->default('total')
+                    ->inline()
+                    ->live(),
+
+                TextInput::make('cost')
+                    ->label(fn (Get $get) => $get('price_mode') === 'each'
+                        ? __('inventory.fields.price_each', [
+                            'unit' => static::buysByPack($get, $record) ? $record->purchase_unit->label() : $record->unit->label(),
+                        ])
+                        : __('inventory.fields.total_cost'))
+                    ->numeric()
+                    ->integer()
+                    ->minValue(0)
+                    ->suffix('SYP')
+                    ->helperText(__('inventory.helpers.old_currency'))
+                    ->live(debounce: 400)
+                    ->required(),
+
+                Callout::make(fn (Get $get) => static::purchaseSummary($get, $record))
+                    ->info()
+                    ->visible(fn (Get $get) => (int) $get('quantity') > 0),
+
+                TextInput::make('supplier')
+                    ->label(__('inventory.fields.supplier'))
+                    ->maxLength(255)
+                    ->default($record->supplier),
+
+                Textarea::make('note')
+                    ->label(__('inventory.fields.note'))
+                    ->maxLength(500),
+            ])
+            ->action(function (array $data, InventoryItem $record, Action $action): void {
+                try {
+                    $line = $record->purchaseLine(
+                        count: (int) $data['quantity'],
+                        byPack: $record->hasPurchasePack() && ($data['buy_by'] ?? 'pack') === 'pack',
+                        unitsPerPack: isset($data['units_per_pack']) ? (int) $data['units_per_pack'] : null,
+                    );
+
+                    $record->recordPurchase(
+                        quantity: $line['quantity'],
+                        cost: static::purchaseTotal((int) $data['cost'], (int) $data['quantity'], $data['price_mode'] ?? 'total'),
+                        supplier: $data['supplier'] ?? null,
+                        note: $data['note'] ?? null,
+                        userId: Auth::id(),
+                        packQuantity: $line['pack_quantity'],
+                        unitsPerPack: $line['units_per_pack'],
+                    );
+                } catch (ValidationException $e) {
+                    Notification::make()
+                        ->danger()
+                        ->title(collect($e->errors())->flatten()->first())
+                        ->send();
+
+                    $action->halt();
+                }
+
+                Notification::make()
+                    ->success()
+                    ->title(__('inventory.messages.purchase_recorded'))
+                    ->send();
+            });
+    }
+
+    protected static function hasPack(Get $get): bool
+    {
+        $pack = static::unitValue($get('purchase_unit'));
+
+        return $pack !== null && $pack !== static::unitValue($get('unit'));
     }
 
     public static function table(Table $table): Table
@@ -223,7 +590,14 @@ class InventoryItemResource extends Resource
 
                 TextColumn::make('unit')
                     ->label(__('inventory.fields.unit'))
-                    ->formatStateUsing(fn (InventoryUnit $state) => __('inventory.units.'.$state->value))
+                    ->formatStateUsing(fn (InventoryUnit $state) => $state->label())
+                    ->description(fn (InventoryItem $record) => $record->hasPurchasePack()
+                        ? __('inventory.helpers.pack_short', [
+                            'pack' => $record->purchase_unit->label(),
+                            'count' => $record->units_per_purchase,
+                            'unit' => $record->unit->label(),
+                        ])
+                        : null)
                     ->badge()
                     ->color('info'),
 
@@ -235,12 +609,20 @@ class InventoryItemResource extends Resource
                 TextColumn::make('purchase_cost')
                     ->label(__('inventory.fields.purchase_cost'))
                     ->suffix(' SYP')
+                    ->description(fn (InventoryItem $record) => $record->hasPurchasePack()
+                        ? __('inventory.helpers.pack_cost', [
+                            'pack' => $record->purchase_unit->label(),
+                            'cost' => number_format($record->purchase_cost * $record->units_per_purchase),
+                        ])
+                        : null)
                     ->sortable()
                     ->toggleable(),
 
                 TextColumn::make('stock_sum')
                     ->label(__('inventory.fields.current_stock'))
                     ->state(fn (InventoryItem $record) => (int) ($record->stock_sum ?? 0))
+                    ->formatStateUsing(fn (int $state, InventoryItem $record) => $state.' '.$record->unit->label())
+                    ->description(fn (InventoryItem $record) => $record->stockInPacks((int) ($record->stock_sum ?? 0)))
                     ->badge()
                     ->color(function (InventoryItem $record) {
                         $stock = (int) ($record->stock_sum ?? 0);
@@ -312,13 +694,7 @@ class InventoryItemResource extends Resource
 
                 SelectFilter::make('unit')
                     ->label(__('inventory.filters.unit'))
-                    ->options(
-                        collect(InventoryUnit::cases())
-                            ->mapWithKeys(fn (InventoryUnit $unit) => [
-                                $unit->value => __('inventory.units.'.$unit->value),
-                            ])
-                            ->all()
-                    )
+                    ->options(InventoryUnit::options())
                     ->columnSpan(1),
 
                 TernaryFilter::make('is_active')
@@ -343,61 +719,7 @@ class InventoryItemResource extends Resource
                     ->columnSpan(1),
             ])
             ->recordActions([
-                Action::make('addPurchase')
-                    ->label(__('inventory.actions.add_purchase'))
-                    ->icon('heroicon-o-arrow-down-tray')
-                    ->color('success')
-                    ->visible(fn (): bool => FinanceAccess::permits(UserPermission::RecordInventoryPurchase))
-                    ->modalHeading(__('inventory.actions.add_purchase'))
-                    ->schema([
-                        TextInput::make('quantity')
-                            ->label(__('inventory.fields.quantity'))
-                            ->numeric()
-                            ->integer()
-                            ->minValue(1)
-                            ->required(),
-
-                        TextInput::make('cost')
-                            ->label(__('inventory.fields.total_cost'))
-                            ->numeric()
-                            ->integer()
-                            ->minValue(0)
-                            ->suffix('SYP')
-                            ->helperText(__('inventory.helpers.old_currency'))
-                            ->required(),
-
-                        TextInput::make('supplier')
-                            ->label(__('inventory.fields.supplier'))
-                            ->maxLength(255)
-                            ->default(fn (InventoryItem $record) => $record->supplier),
-
-                        Textarea::make('note')
-                            ->label(__('inventory.fields.note'))
-                            ->maxLength(500),
-                    ])
-                    ->action(function (array $data, InventoryItem $record): void {
-                        try {
-                            $record->recordPurchase(
-                                quantity: (int) $data['quantity'],
-                                cost: (int) $data['cost'],
-                                supplier: $data['supplier'] ?? null,
-                                note: $data['note'] ?? null,
-                                userId: Auth::id(),
-                            );
-                        } catch (ValidationException $e) {
-                            Notification::make()
-                                ->danger()
-                                ->title(collect($e->errors())->flatten()->first())
-                                ->send();
-
-                            return;
-                        }
-
-                        Notification::make()
-                            ->success()
-                            ->title(__('inventory.messages.purchase_recorded'))
-                            ->send();
-                    }),
+                static::purchaseAction(),
 
                 Action::make('adjustStock')
                     ->label(__('inventory.actions.adjustment'))

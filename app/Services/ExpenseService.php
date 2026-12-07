@@ -123,12 +123,21 @@ class ExpenseService
                 ]);
             }
 
+            // Packs → stock units in one place (InventoryItem::purchaseLine).
+            $converted = $item->purchaseLine(
+                $line['quantity'],
+                $line['by_pack'] && $item->hasPurchasePack(),
+                $line['units_per_pack'],
+            );
+
             $expense->stockMovements()->create([
                 'center_id' => $expense->center_id,
                 'user_id' => $expense->user_id,
                 'inventory_item_id' => $item->id,
                 'type' => StockMovementType::Purchase,
-                'quantity' => $line['quantity'],
+                'quantity' => $converted['quantity'],
+                'pack_quantity' => $converted['pack_quantity'],
+                'units_per_pack' => $converted['units_per_pack'],
                 'cost' => $line['cost'],
                 'note' => __('finance.notes.warehouse_expense', [
                     'payee' => (string) $expense->payee,
@@ -138,7 +147,7 @@ class ExpenseService
             // Keep the item's purchase snapshot in line with InventoryItem::recordPurchase().
             $item->update([
                 'last_purchase_date' => $expense->date,
-                'purchase_cost' => (int) round($line['cost'] / max(1, $line['quantity'])),
+                'purchase_cost' => (int) round($line['cost'] / max(1, $converted['quantity'])),
             ]);
         }
     }
@@ -147,7 +156,7 @@ class ExpenseService
      * Drop empty repeater rows and validate the rest.
      *
      * @param  array<int, array{inventory_item_id?: int|string|null, quantity?: int|string|null, cost?: int|string|null}>  $warehouseItems
-     * @return array<int, array{inventory_item_id: int, quantity: int, cost: int}>
+     * @return array<int, array{inventory_item_id: int, quantity: int, by_pack: bool, units_per_pack: ?int, cost: int}>
      *
      * @throws ValidationException on a non-positive quantity or a negative cost.
      */
@@ -178,7 +187,12 @@ class ExpenseService
 
             $normalized[] = [
                 'inventory_item_id' => $itemId,
+                // In the line's own unit: packs when by_pack, else stock units.
                 'quantity' => $quantity,
+                'by_pack' => ($line['buy_by'] ?? 'unit') === 'pack',
+                'units_per_pack' => isset($line['units_per_pack']) && $line['units_per_pack'] !== ''
+                    ? (int) $line['units_per_pack']
+                    : null,
                 'cost' => $cost,
             ];
         }

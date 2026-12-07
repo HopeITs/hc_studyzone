@@ -118,3 +118,109 @@ it('center admin only sees own center items', function () {
     expect($ids)->toContain($itemA->id)
         ->toContain($itemB->id);
 });
+
+it('purchase by the box records pieces and keeps the box snapshot', function () {
+    $center = testCenter();
+    $user = User::factory()->create();
+
+    $item = InventoryItem::factory()->create([
+        'center_id' => $center->id,
+        'user_id' => $user->id,
+        'unit' => 'piece',
+        'purchase_unit' => 'box',
+        'units_per_purchase' => 30,
+    ]);
+
+    expect($item->hasPurchasePack())->toBeTrue();
+
+    // 2 boxes of 30 for 2,000 in total.
+    $line = $item->purchaseLine(2, true);
+    $movement = $item->recordPurchase($line['quantity'], 2000, null, null, $user->id, $line['pack_quantity'], $line['units_per_pack']);
+
+    expect($movement->quantity)->toBe(60)
+        ->and($movement->pack_quantity)->toBe(2)
+        ->and($movement->units_per_pack)->toBe(30);
+
+    $item->refresh();
+
+    expect($item->current_stock)->toBe(60)
+        ->and($item->purchase_cost)->toBe(33)
+        ->and($item->stockInPacks(65))->toBe('2 '.__('inventory.units.box').' + 5 '.__('inventory.units.piece'));
+});
+
+it('a one-off pack size overrides the item without changing it', function () {
+    $item = InventoryItem::factory()->create([
+        'center_id' => testCenter()->id,
+        'unit' => 'piece',
+        'purchase_unit' => 'box',
+        'units_per_purchase' => 30,
+    ]);
+
+    expect($item->purchaseLine(3, true, 24)['quantity'])->toBe(72)
+        ->and($item->purchaseLine(5, false)['quantity'])->toBe(5)
+        ->and($item->refresh()->units_per_purchase)->toBe(30);
+});
+
+it('an item bought in its own unit has no pack', function () {
+    $item = InventoryItem::factory()->create([
+        'center_id' => testCenter()->id,
+        'unit' => 'piece',
+        'purchase_unit' => null,
+        'units_per_purchase' => 1,
+    ]);
+
+    expect($item->hasPurchasePack())->toBeFalse()
+        ->and($item->stockInPacks(40))->toBeNull();
+});
+
+it('creating an item with boxes bought now records the first purchase', function () {
+    $center = testCenter();
+    $admin = User::factory()->create(['role' => Roles::GeneralAdmin()]);
+    $this->actingAs($admin);
+    Filament\Facades\Filament::setCurrentPanel(Filament\Facades\Filament::getPanel('admin'));
+
+    Livewire\Livewire::test(InventoryItemResource\Pages\CreateInventoryItem::class)
+        ->fillForm([
+            'name' => '3 ب 1',
+            'center_id' => $center->id,
+            'unit' => 'piece',
+            'purchase_unit' => 'box',
+            'units_per_purchase' => 30,
+            'sale_price' => 50,
+            'min_stock_threshold' => 10,
+            'opening_buy_by' => 'pack',
+            'opening_quantity' => 2,
+            'opening_price_mode' => 'each',
+            'opening_cost' => 600,
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $item = InventoryItem::where('name', '3 ب 1')->firstOrFail();
+    $movement = $item->movements()->firstOrFail();
+
+    expect($item->units_per_purchase)->toBe(30)
+        ->and($item->current_stock)->toBe(60)
+        ->and($movement->pack_quantity)->toBe(2)
+        ->and($movement->cost)->toBe(1200)
+        ->and($item->purchase_cost)->toBe(20);
+});
+
+it('creating an item without a bought-now quantity records no movement', function () {
+    $center = testCenter();
+    $admin = User::factory()->create(['role' => Roles::GeneralAdmin()]);
+    $this->actingAs($admin);
+    Filament\Facades\Filament::setCurrentPanel(Filament\Facades\Filament::getPanel('admin'));
+
+    Livewire\Livewire::test(InventoryItemResource\Pages\CreateInventoryItem::class)
+        ->fillForm([
+            'name' => 'شاي',
+            'center_id' => $center->id,
+            'unit' => 'piece',
+            'min_stock_threshold' => 0,
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(InventoryItem::where('name', 'شاي')->firstOrFail()->movements()->count())->toBe(0);
+});

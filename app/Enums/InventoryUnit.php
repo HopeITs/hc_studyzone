@@ -13,12 +13,33 @@ enum InventoryUnit: string
 
     case Piece = 'piece';
     case Box = 'box';
+    case Carton = 'carton';
+    case Pack = 'pack';
+    case Bag = 'bag';
+    case Bottle = 'bottle';
+    case Sheet = 'sheet';
     case Kg = 'kg';
+    case Gram = 'gram';
     case Ream = 'ream';
     case Meter = 'meter';
 
     public static function default(): self
     {
         return self::Piece;
+    }
+
+    public function label(): string
+    {
+        return __('inventory.units.'.$this->value);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function options(): array
+    {
+        return collect(self::cases())
+            ->mapWithKeys(fn (self $unit) => [$unit->value => $unit->label()])
+            ->all();
     }
 }

@@ -13,6 +13,10 @@ class EditInventoryItem extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
+            InventoryItemResource::purchaseAction()
+                // Reload so the cost, last purchase date and movements list show the new purchase.
+                ->after(fn () => $this->redirect(InventoryItemResource::getUrl('edit', ['record' => $this->getRecord()]))),
+
             DeleteAction::make(),
         ];
     }

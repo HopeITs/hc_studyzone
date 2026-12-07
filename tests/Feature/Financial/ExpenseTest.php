@@ -168,3 +168,31 @@ it('shows the total of the currently filtered expenses', function () {
         ],
     ])->assertSee(number_format(100));
 });
+
+it('a warehouse line bought by the box adds pieces to stock', function () {
+    $center = testCenter();
+    openShift($center);
+    $user = User::factory()->create();
+
+    $item = InventoryItem::factory()->create([
+        'center_id' => $center->id,
+        'unit' => 'piece',
+        'purchase_unit' => 'box',
+        'units_per_purchase' => 30,
+    ]);
+
+    $expense = app(ExpenseService::class)->create(
+        expenseData($center->id, $user->id, [
+            'type' => ExpenseType::WarehousePurchase->value,
+            'amount' => 1200,
+        ]),
+        [['inventory_item_id' => $item->id, 'buy_by' => 'pack', 'quantity' => 2, 'units_per_pack' => 30, 'cost' => 1200]],
+    );
+
+    $movement = $expense->stockMovements()->first();
+
+    expect($movement->quantity)->toBe(60)
+        ->and($movement->pack_quantity)->toBe(2)
+        ->and($item->fresh()->current_stock)->toBe(60)
+        ->and($item->fresh()->purchase_cost)->toBe(20);
+});
