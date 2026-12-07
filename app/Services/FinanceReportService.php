@@ -170,6 +170,10 @@ class FinanceReportService
             foreach ($this->admissionKinds($filters) as $kind => $column) {
                 $income += (int) $this->admissionQuery($filters, $kind)->sum($column);
             }
+
+            if ($this->includesSubscriptions($filters)) {
+                $income += (int) $this->subscriptionQuery($filters)->sum('amount');
+            }
         }
 
         $expenses = 0;
@@ -245,6 +249,22 @@ class FinanceReportService
                     [__('reports.admission.'.$kind.'_description'), __('reports.admission.'.$kind)],
                 )
                 ->groupByRaw("DATE({$prefix}student_entries.entry_time), {$prefix}student_entries.center_id");
+        }
+
+        if ($this->includesSubscriptions($filters)) {
+            // Subscriptions registered for students, one row per center per start day.
+            $parts[] = $this->subscriptionQuery($filters)
+                ->selectRaw(
+                    "{$prefix}student_subscriptions.starts_on as date,"
+                    ." 'income' as kind,"
+                    ." '—' as reference,"
+                    .' CONCAT(?, COUNT(*)) as description,'
+                    .' ? as category,'
+                    ." {$prefix}student_subscriptions.center_id as center_id,"
+                    ." SUM({$prefix}student_subscriptions.amount) as amount",
+                    [__('reports.admission.registered_subscriptions_description'), __('reports.admission.'.self::ADMISSION_MONTHLY)],
+                )
+                ->groupBy('student_subscriptions.starts_on', 'student_subscriptions.center_id');
         }
 
         if ($this->includesExpenses($filters)) {
@@ -389,6 +409,32 @@ class FinanceReportService
             ->when($filters['from'] !== null, fn (Builder $q) => $q->where('student_entries.entry_time', '>=', $filters['from'].' 00:00:00'))
             ->when($filters['to'] !== null, fn (Builder $q) => $q->where('student_entries.entry_time', '<=', $filters['to'].' 23:59:59'))
             ->when($filters['center_ids'] !== [], fn (Builder $q) => $q->whereIn('student_entries.center_id', $filters['center_ids']));
+    }
+
+    /**
+     * Whether the subscriptions registered for students count under the
+     * filters: wherever the monthly admission fees do.
+     *
+     * @param  array{movement: string, category: ?string}  $filters
+     */
+    protected function includesSubscriptions(array $filters): bool
+    {
+        return array_key_exists(self::ADMISSION_MONTHLY, $this->admissionKinds($filters))
+            && Schema::hasTable('student_subscriptions');
+    }
+
+    /**
+     * Registered subscriptions under the filters: income of the center they
+     * were paid in, on the day they start.
+     *
+     * @param  array{from: ?string, to: ?string, center_ids: int[], movement: string, category: ?string}  $filters
+     */
+    protected function subscriptionQuery(array $filters): Builder
+    {
+        return DB::table('student_subscriptions')
+            ->when($filters['from'] !== null, fn (Builder $q) => $q->where('student_subscriptions.starts_on', '>=', $filters['from']))
+            ->when($filters['to'] !== null, fn (Builder $q) => $q->where('student_subscriptions.starts_on', '<=', $filters['to']))
+            ->when($filters['center_ids'] !== [], fn (Builder $q) => $q->whereIn('student_subscriptions.center_id', $filters['center_ids']));
     }
 
     /**

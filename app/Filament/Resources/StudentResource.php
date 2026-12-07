@@ -12,6 +12,7 @@ use App\Filament\Resources\StudentResource\Pages\ListStudents;
 use App\Filament\Resources\StudentResource\Pages\ViewStudent;
 use App\Filament\Resources\StudentResource\RelationManagers\EducationsRelationManager;
 use App\Filament\Resources\StudentResource\RelationManagers\EntriesRelationManager;
+use App\Filament\Resources\StudentResource\RelationManagers\SubscriptionsRelationManager;
 use App\Models\City;
 use App\Models\Education;
 use App\Models\EntryService;
@@ -786,6 +787,18 @@ class StudentResource extends Resource
                     return 'إضافة دخولية جديدة';
                 })
                 ->hidden(fn (Student $record): bool => ! EntryResource::canCreateForStudent($record)),
+            Action::make('add-subscription')
+                ->label(__('general.subscriptions.single'))
+                ->icon('heroicon-o-calendar-days')
+                ->modalHeading(fn (Student $record): string => __('general.subscriptions.add_for', ['name' => $record->getFilamentName()]))
+                ->modalDescription(__('general.subscriptions.help'))
+                ->schema(SubscriptionsRelationManager::formComponents())
+                ->action(function (Student $record, array $data): void {
+                    SubscriptionsRelationManager::store($record, $data);
+
+                    Notification::make()->success()->title(__('general.subscriptions.saved'))->send();
+                })
+                ->visible(fn (Student $record): bool => SubscriptionsRelationManager::canCreateFor($record)),
 
             ActionGroup::make([ViewAction::make(), EditAction::make()->authorize(fn (Student $record): bool => static::canEdit($record)), DeleteAction::make()->authorize(fn (Student $record): bool => static::canDelete($record))])->icon('heroicon-m-ellipsis-horizontal'),
         ];
@@ -793,7 +806,7 @@ class StudentResource extends Resource
 
     public static function getRelations(): array
     {
-        return [EntriesRelationManager::class, EducationsRelationManager::class];
+        return [EntriesRelationManager::class, SubscriptionsRelationManager::class, EducationsRelationManager::class];
     }
 
     public static function getPages(): array

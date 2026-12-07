@@ -9,6 +9,7 @@ use App\Models\AdmissionPrice;
 use App\Models\LockedMonth;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * A monthly subscription is paid on a student's monthly visit to a center
@@ -38,14 +39,26 @@ class MonthlySubscription
             ->orderBy('id')
             ->get(['id', 'entry_time', 'monthly_status', 'monthly_admission_fee']);
 
+        if ($rows->isEmpty()) {
+            return;
+        }
+
+        $registered = static::registeredPeriods($studentId, $centerId);
         $coveredUntil = null;
 
         foreach ($rows as $row) {
             $day = Carbon::parse($row->entry_time)->startOfDay();
-            $pays = $coveredUntil === null || $day->gt($coveredUntil);
 
-            if ($pays) {
-                $coveredUntil = static::coveredUntil($day);
+            // A registered subscription comes first: its visits are covered
+            // by the amount registered with it and open no automatic period.
+            if (static::isRegistered($registered, $day->toDateString())) {
+                $pays = false;
+            } else {
+                $pays = $coveredUntil === null || $day->gt($coveredUntil);
+
+                if ($pays) {
+                    $coveredUntil = static::coveredUntil($day);
+                }
             }
 
             // Untracked visits, and visits inside a locked month, keep what they have.
@@ -65,6 +78,57 @@ class MonthlySubscription
                 DB::table('student_entries')->where('id', $row->id)->update($values);
             }
         }
+    }
+
+    /** Re-derive the monthly visits of a student everywhere, after a registered subscription changed. */
+    public static function refreshStudent(string $studentId): void
+    {
+        DB::table('student_entries')
+            ->where('student_id', $studentId)
+            ->where('entry_type', EntryType::Monthly())
+            ->distinct()
+            ->pluck('center_id')
+            ->each(fn ($centerId) => static::refresh($studentId, (int) $centerId));
+    }
+
+    /**
+     * Periods of the subscriptions registered for a student that are valid
+     * in a center: those paid in any center of its city.
+     *
+     * @return list<array{0: string, 1: string}> [first day, last day]
+     */
+    public static function registeredPeriods(string $studentId, int $centerId): array
+    {
+        if (! Schema::hasTable('student_subscriptions')) {
+            return [];
+        }
+
+        $cityId = DB::table('centers')->where('id', $centerId)->value('city_id');
+
+        return DB::table('student_subscriptions')
+            ->join('centers', 'centers.id', '=', 'student_subscriptions.center_id')
+            ->where('student_subscriptions.student_id', $studentId)
+            ->when(
+                $cityId === null,
+                fn ($query) => $query->where('centers.id', $centerId),
+                fn ($query) => $query->where('centers.city_id', $cityId),
+            )
+            ->orderBy('student_subscriptions.starts_on')
+            ->get(['student_subscriptions.starts_on', 'student_subscriptions.ends_on'])
+            ->map(fn (object $period): array => [substr((string) $period->starts_on, 0, 10), substr((string) $period->ends_on, 0, 10)])
+            ->all();
+    }
+
+    /** @param  list<array{0: string, 1: string}>  $periods */
+    protected static function isRegistered(array $periods, string $day): bool
+    {
+        foreach ($periods as [$from, $to]) {
+            if ($day >= $from && $day <= $to) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** Last day covered by a subscription paid on $day. */

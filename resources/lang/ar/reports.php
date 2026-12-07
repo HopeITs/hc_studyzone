@@ -46,6 +46,7 @@ return [
         'admission_daily_description' => 'عدد الدخوليات اليومية: ',
         'admission_monthly' => 'الاشتراكات الشهرية',
         'admission_monthly_description' => 'عدد الاشتراكات الشهرية المدفوعة: ',
+        'registered_subscriptions_description' => 'عدد الاشتراكات الشهرية المسجّلة للطلاب: ',
     ],
     'kinds' => [
         'income' => 'إيراد',

@@ -49,6 +49,12 @@ class Student extends Model implements HasName
         return $this->hasMany(StudentEntry::class);
     }
 
+    /** Monthly subscriptions registered for the student (amount, start, end). */
+    public function subscriptions(): HasMany
+    {
+        return $this->hasMany(StudentSubscription::class);
+    }
+
     public function educations(): BelongsToMany
     {
         return $this->belongsToMany(Education::class, 'student_educations')
