@@ -50,6 +50,9 @@ class FinanceTemplateImporter
         'كيلو' => InventoryUnit::Kg,
         'رزمة' => InventoryUnit::Ream,
         'متر' => InventoryUnit::Meter,
+        'ليتر' => InventoryUnit::Liter,
+        'لتر' => InventoryUnit::Liter,
+        'كرتون' => InventoryUnit::Carton,
     ];
 
     /** Arabic dropdown label → expense type enum value. */

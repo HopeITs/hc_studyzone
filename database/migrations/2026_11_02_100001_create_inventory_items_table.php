@@ -14,7 +14,7 @@ return new class extends Migration
             $table->foreignId('user_id')->nullable()->constrained('users')->nullOnDelete();
             $table->string('name');
             $table->string('category')->nullable();
-            // piece / box / kg / ream / meter — see App\Enums\InventoryUnit
+            // piece / box / kg / ream / meter / liter / carton — see App\Enums\InventoryUnit
             $table->string('unit')->default('piece');
             // Amounts in the new currency (integer, no decimals) — same as service_prices.price
             $table->integer('purchase_cost')->default(0);

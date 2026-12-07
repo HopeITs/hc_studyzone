@@ -68,6 +68,7 @@ return [
         'bottle' => 'Bottle',
         'sheet' => 'Sheet',
         'gram' => 'Gram',
+        'liter' => 'Liter',
     ],
 
     'movement_types' => [
