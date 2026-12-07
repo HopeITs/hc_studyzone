@@ -167,11 +167,10 @@ it('blocks a user of another center from downloading an expense receipt', functi
         ->get(route('expenses.receipt', $expense))
         ->assertForbidden();
 
-    // Finance is General-Admin-only in this release: even the owning
-    // center's own staff are refused.
+    // The owning center's cashier may open it.
     $this->actingAs(cashierFor($center))
         ->get(route('expenses.receipt', $expense))
-        ->assertForbidden();
+        ->assertOk();
 
     $this->actingAs(User::factory()->create(['role' => Roles::GeneralAdmin()]))
         ->get(route('expenses.receipt', $expense))

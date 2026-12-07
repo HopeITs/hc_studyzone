@@ -3,6 +3,8 @@
 namespace App\Filament\Resources;
 
 use App\Enums\Roles;
+use App\Enums\UserPermission;
+use App\Filament\Concerns\AuthorizesWithPermissions;
 use App\Filament\Resources\ServiceResource\Pages\CreateService;
 use App\Filament\Resources\ServiceResource\Pages\EditService;
 use App\Filament\Resources\ServiceResource\Pages\ListServices;
@@ -28,6 +30,8 @@ use Illuminate\Support\Facades\Auth;
 
 class ServiceResource extends Resource
 {
+    use AuthorizesWithPermissions;
+
     protected static ?string $model = Service::class;
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-wrench-screwdriver';
@@ -47,10 +51,9 @@ class ServiceResource extends Resource
         return __('general.services_module.service');
     }
 
-    public static function getEloquentQuery(): Builder
+    protected static function scopeForUser(Builder $query): Builder
     {
         $user = Auth::user();
-        $query = parent::getEloquentQuery();
 
         if ($user->role === Roles::GeneralAdmin()) {
             return $query;
@@ -74,7 +77,10 @@ class ServiceResource extends Resource
     public static function form(Schema $schema): Schema
     {
         $user = Auth::user();
-        $isGeneralAdmin = $user->role === Roles::GeneralAdmin();
+        // Only the general admin edits a service's definition; anyone allowed
+        // to create one fills it in on the create page.
+        $isGeneralAdmin = $user->role === Roles::GeneralAdmin() || $schema->getOperation() === 'create';
+        $canToggleActive = $user->hasPermission(UserPermission::ToggleServiceActive);
 
         return $schema
             ->components([
@@ -112,13 +118,13 @@ class ServiceResource extends Resource
                         Toggle::make('is_active')
                             ->label(__('general.services_module.active'))
                             ->default(true)
-                            ->visible($isGeneralAdmin),
+                            ->visible($canToggleActive),
 
                         TextInput::make('initial_price')
                             ->label(__('general.services_module.initial_price').' - '.__('general.labels.new_currency_price'))
                             ->numeric()
                             ->prefix('SYP')
-                            ->required($isGeneralAdmin && ! $schema->getRecord())
+                            ->required(! $schema->getRecord())
                             ->visible($isGeneralAdmin)
                             ->helperText(__('general.messages.initial_price_help')),
                     ])->columns(2),
@@ -208,16 +214,14 @@ class ServiceResource extends Resource
                     ->columnSpan(1),
             ])
             ->recordActions([
-                EditAction::make()
-                    ->visible(fn () => $isGeneralAdmin || $isCityAdmin), // Allow all to edit
+                EditAction::make(),
 
-                DeleteAction::make()
-                    ->visible(fn () => $isGeneralAdmin),
+                DeleteAction::make(),
 
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make()->visible(fn () => $isGeneralAdmin),
+                    DeleteBulkAction::make(),
                 ]),
             ]);
     }
@@ -236,31 +240,13 @@ class ServiceResource extends Resource
         return [PricesRelationManager::class];
     }
 
-    public static function canViewAny(): bool
+    protected static function permissionMap(): array
     {
-        return in_array(Auth::user()->role, [
-            Roles::GeneralAdmin(),
-            Roles::CityAdmin(),
-            Roles::CenterAdmin(),
-            Roles::Observer(),
-        ], true);
-    }
-
-    public static function canCreate(): bool
-    {
-        return Auth::user()->role === Roles::GeneralAdmin();
-    }
-
-    public static function canEdit($record): bool
-    {
-        $user = Auth::user();
-
-        // Allow General Admin, City Admin, and Center Admin to access the edit page
-        return $user->role === Roles::GeneralAdmin() || $user->role === Roles::CityAdmin();
-    }
-
-    public static function canDelete($record): bool
-    {
-        return Auth::user()->role === Roles::GeneralAdmin();
+        return [
+            'view' => UserPermission::ViewServices,
+            'create' => UserPermission::CreateService,
+            'edit' => UserPermission::EditService,
+            'delete' => UserPermission::DeleteService,
+        ];
     }
 }

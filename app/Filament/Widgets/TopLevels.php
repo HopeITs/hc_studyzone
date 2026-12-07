@@ -2,24 +2,23 @@
 
 namespace App\Filament\Widgets;
 
-use Filament\Actions\Action;
-use App\Enums\Gender;
+use App\Enums\UserPermission;
+use App\Exports\TopLevelsExport;
 use App\Models\StudentEducation;
-use Carbon\Carbon;
+use Filament\Actions\Action;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\TableWidget as BaseTableWidget;
 use Illuminate\Database\Eloquent\Builder;
 use Maatwebsite\Excel\Facades\Excel;
-use App\Exports\TopLevelsExport;
-use Illuminate\Support\Facades\DB;
 
 class TopLevels extends BaseTableWidget
 {
     use InteractsWithPageFilters;
 
     protected static ?int $sort = 7;
+
     protected static ?string $heading = null;
 
     public function getTableHeading(): string
@@ -33,7 +32,7 @@ class TopLevels extends BaseTableWidget
             ->query($this->getQuery())
             ->columns([
                 TextColumn::make('level')
-                    ->formatStateUsing(fn($state) => __('general.edu-levels.' . $state))
+                    ->formatStateUsing(fn ($state) => __('general.edu-levels.'.$state))
                     ->label(__('general.labels.level')),
                 TextColumn::make('total')->label(__('general.labels.total')),
                 TextColumn::make('males')->label(__('general.labels.males')),
@@ -43,6 +42,7 @@ class TopLevels extends BaseTableWidget
             ->paginated(false)
             ->headerActions([
                 Action::make('export')
+                    ->visible(fn (): bool => (bool) auth()->user()?->hasPermission(UserPermission::ExportDashboardStats))
                     ->label(__('general.labels.export_to_excel'))
                     ->color('success')
                     ->icon('heroicon-o-document-arrow-down')
@@ -54,17 +54,17 @@ class TopLevels extends BaseTableWidget
             ]);
     }
 
-protected function getQuery(): Builder
-{
-    $startDate = $this->pageFilters['startDate'] ?? now()->startOfYear()->toDateTimeString();
-    $endDate = $this->pageFilters['endDate'] ?? now()->toDateTimeString();
-    $cityIds = isset($this->pageFilters['city']) ? implode(',', (array)$this->pageFilters['city']) : null;
-    $centerIds = isset($this->pageFilters['center']) ? implode(',', (array)$this->pageFilters['center']) : null;
+    protected function getQuery(): Builder
+    {
+        $startDate = $this->pageFilters['startDate'] ?? now()->startOfYear()->toDateTimeString();
+        $endDate = $this->pageFilters['endDate'] ?? now()->toDateTimeString();
+        $cityIds = isset($this->pageFilters['city']) ? implode(',', (array) $this->pageFilters['city']) : null;
+        $centerIds = isset($this->pageFilters['center']) ? implode(',', (array) $this->pageFilters['center']) : null;
 
-    $cityCondition = $cityIds ? "AND s.street_id IN (SELECT id FROM hcsz_streets WHERE city_id IN ($cityIds))" : "";
-    $centerCondition = $centerIds ? "AND sen.center_id IN ($centerIds)" : "";
+        $cityCondition = $cityIds ? "AND s.street_id IN (SELECT id FROM hcsz_streets WHERE city_id IN ($cityIds))" : '';
+        $centerCondition = $centerIds ? "AND sen.center_id IN ($centerIds)" : '';
 
-    $rawSql = "
+        $rawSql = "
         SELECT 
             /* نستخدم level كـ ID فريد للجدول في Filament */
             sed.level as id, 
@@ -85,12 +85,10 @@ protected function getQuery(): Builder
         GROUP BY sed.level
     ";
 
-    return StudentEducation::query()
-        ->fromRaw("($rawSql) as level_stats")
-        ->select(['id', 'level', 'total', 'males', 'females', 'unknown'])
-        ->reorder() 
-        ->orderByDesc('total');
-}
-
-  
+        return StudentEducation::query()
+            ->fromRaw("($rawSql) as level_stats")
+            ->select(['id', 'level', 'total', 'males', 'females', 'unknown'])
+            ->reorder()
+            ->orderByDesc('total');
+    }
 }

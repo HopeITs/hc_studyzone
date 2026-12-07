@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Pages;
 
 use App\Enums\Roles;
+use App\Enums\UserPermission;
 use App\Filament\Resources\EntryResource;
 use App\Models\Center;
 use App\Services\FinanceReportService;
@@ -72,12 +73,7 @@ class FinancialReport extends Page
 
     public static function canAccess(): bool
     {
-        return FinanceAccess::allowed() && in_array(Auth::user()?->role, [
-            Roles::GeneralAdmin(),
-            Roles::CityAdmin(),
-            Roles::CenterAdmin(),
-            Roles::Observer(),
-        ], true);
+        return FinanceAccess::permits(UserPermission::ViewFinancialReport);
     }
 
     public static function shouldRegisterNavigation(): bool
@@ -103,7 +99,8 @@ class FinancialReport extends Page
     public function form(Schema $schema): Schema
     {
         $user = Auth::user();
-        $isCenterAdmin = $user->role === Roles::CenterAdmin();
+        // Center-bound roles always report on their own center.
+        $isCenterAdmin = in_array($user->role, [Roles::CenterAdmin(), Roles::Cashier()], true);
         $isCityAdmin = $user->role === Roles::CityAdmin();
 
         return $schema
@@ -193,7 +190,8 @@ class FinancialReport extends Page
                 ->map(fn ($id) => (int) $id)
                 ->all(),
 
-            $user->role === Roles::CenterAdmin() => [(int) $user->center_id],
+            $user->role === Roles::CenterAdmin(),
+            $user->role === Roles::Cashier() => [(int) $user->center_id],
 
             default => [],
         };
@@ -326,7 +324,7 @@ class FinancialReport extends Page
 
         $picked = collect((array) ($this->data['center_ids'] ?? []))->filter()->isNotEmpty();
 
-        if ($picked && Auth::user()->role !== Roles::CenterAdmin()) {
+        if ($picked && ! in_array(Auth::user()->role, [Roles::CenterAdmin(), Roles::Cashier()], true)) {
             $tableFilters['center_id'] = ['values' => array_map(strval(...), $filters['center_ids'])];
         }
 
@@ -375,12 +373,14 @@ class FinancialReport extends Page
                 ->label(__('reports.actions.daily_summary'))
                 ->icon('heroicon-o-receipt-percent')
                 ->color('gray')
+                ->visible(fn (): bool => FinanceAccess::permits(UserPermission::PrintFinancialReport))
                 ->url(fn (): string => $this->dailySummaryUrl(), shouldOpenInNewTab: true),
 
             Action::make('print')
                 ->label(__('reports.actions.print'))
                 ->icon('heroicon-o-printer')
                 ->color('primary')
+                ->visible(fn (): bool => FinanceAccess::permits(UserPermission::PrintFinancialReport))
                 ->action(fn () => $this->dispatch('financial-report-print')),
         ];
     }

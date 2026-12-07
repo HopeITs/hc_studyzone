@@ -488,7 +488,7 @@ class EntryResource extends Resource
                     ->label('')
                     ->icon('heroicon-o-shopping-cart')
                     ->url(fn ($record) => EntryResource::getUrl('add-services', ['record' => $record]))
-                    ->visible(fn (Model $record): bool => static::canEdit($record)),
+                    ->visible(fn (Model $record): bool => static::canEdit($record) && (bool) auth()->user()?->hasPermission(UserPermission::AddEntryService)),
 
                 EditAction::make()
                     ->label('')
@@ -504,6 +504,7 @@ class EntryResource extends Resource
             ])
             ->toolbarActions([
                 ExportBulkAction::make()
+                    ->visible(fn (): bool => (bool) auth()->user()?->hasPermission(UserPermission::ExportEntries))
                     ->exporter(EntryExporter::class)
                     ->formats([ExportFormat::Xlsx]),
                 BulkActionGroup::make([

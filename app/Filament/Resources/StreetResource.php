@@ -2,38 +2,37 @@
 
 namespace App\Filament\Resources;
 
-use LaraZeus\SpatieTranslatable\Resources\Concerns\Translatable;
-use Filament\Schemas\Schema;
-use Filament\Forms\Components\TextInput;
-use Filament\Tables\Columns\TextColumn;
-use Filament\Actions\ViewAction;
-use Filament\Actions\EditAction;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
+use App\Enums\UserPermission;
+use App\Filament\Concerns\AuthorizesWithPermissions;
+use App\Filament\Forms\Components\TranslatableFields;
 use App\Filament\Resources\StreetResource\Pages\ListStreets;
-use App\Enums\Roles;
-use App\Filament\Resources\StreetResource\Pages;
-use App\Filament\Resources\StreetResource\RelationManagers;
 use App\Models\City;
 use App\Models\Street;
-use Filament\Forms;
+use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
-use Filament\Tables;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\SoftDeletingScope;
-use App\Filament\Forms\Components\TranslatableFields;
+use LaraZeus\SpatieTranslatable\Resources\Concerns\Translatable;
 
 class StreetResource extends Resource
 {
+    use AuthorizesWithPermissions;
+
     protected static ?string $model = Street::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-rectangle-stack';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-rectangle-stack';
 
     protected static ?int $navigationSort = 3;
+
     use Translatable;
 
     public static function getNavigationLabel(): string
@@ -56,20 +55,28 @@ class StreetResource extends Resource
         return ['en', 'ar'];
     }
 
-    public static function canCreate(): bool
+    protected static function permissionMap(): array
     {
-        return auth()->user()->role === Roles::GeneralAdmin() && auth()->user()->role !== Roles::Observer();
+        return [
+            'view' => UserPermission::ViewStreets,
+            'create' => UserPermission::CreateStreet,
+            'edit' => UserPermission::EditStreet,
+            'delete' => UserPermission::DeleteStreet,
+        ];
     }
 
-    public static function canViewAny(): bool
+    protected static function scopeForUser(Builder $query): Builder
     {
-        return auth()->user()->role === Roles::GeneralAdmin() || auth()->user()->role === Roles::Observer();
+        return static::scopeToUserCity($query);
     }
 
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            Select::make('city_id')->relationship('city', 'name')->required(),
+            Select::make('city_id')
+                ->relationship('city', 'name', fn (Builder $query): Builder => static::scopeToUserCity($query, 'id'))
+                ->rules(fn (): array => static::assignableCityRules())
+                ->required(),
             TranslatableFields::mainLocaleRequired(TextInput::make('name')->maxLength(255)->required()),
         ]);
     }
@@ -77,22 +84,22 @@ class StreetResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->columns([TextColumn::make('name')->label(__('general.labels.name'))->formatStateUsing(fn(Model $record) => $record->getTranslation('name', 'ar') . ' - ' . $record->getTranslation('name', 'en'))->sortable()->searchable(), TextColumn::make('city.name')->sortable()->searchable()])
+            ->columns([TextColumn::make('name')->label(__('general.labels.name'))->formatStateUsing(fn (Model $record) => $record->getTranslation('name', 'ar').' - '.$record->getTranslation('name', 'en'))->sortable()->searchable(), TextColumn::make('city.name')->sortable()->searchable()])
             ->filters([
                 SelectFilter::make('city_id')
                     ->label(__('general.labels.filter_by_city'))
-                    ->options(City::all()->pluck('name', 'id'))
+                    ->options(fn () => static::scopeToUserCity(City::query(), 'id')->pluck('name', 'id'))
                     ->searchable(),
             ])
-            ->recordActions([ViewAction::make(), EditAction::make()->hidden(fn() => auth()->user()->role === Roles::Observer())])
-            ->toolbarActions([BulkActionGroup::make([DeleteBulkAction::make()->hidden(fn() => auth()->user()->role === Roles::Observer())])->hidden(fn() => auth()->user()->role === Roles::Observer())]);
+            ->recordActions([ViewAction::make(), EditAction::make()])
+            ->toolbarActions([BulkActionGroup::make([DeleteBulkAction::make()])]);
     }
 
     public static function getRelations(): array
     {
         return [
-                //
-            ];
+            //
+        ];
     }
 
     public static function getPages(): array

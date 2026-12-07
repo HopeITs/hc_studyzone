@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Enums\Roles;
+use App\Enums\UserPermission;
 use App\Filament\Pages\FinancialReport;
 use App\Models\Center;
 use App\Services\FinanceReportService;
+use App\Support\FinanceAccess;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -21,7 +23,10 @@ class FinanceDailySummaryController extends Controller
 {
     public function __invoke(Request $request, FinanceReportService $reports): View
     {
-        abort_unless(FinancialReport::canAccess(), 403);
+        abort_unless(
+            FinancialReport::canAccess() && FinanceAccess::permits(UserPermission::PrintFinancialReport),
+            403,
+        );
 
         $validated = $request->validate([
             'from' => ['nullable', 'date_format:Y-m-d'],

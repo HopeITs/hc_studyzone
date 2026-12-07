@@ -5,6 +5,8 @@ namespace App\Filament\Resources;
 use App\Enums\CashShiftStatus;
 use App\Enums\InvoiceStatus;
 use App\Enums\Roles;
+use App\Enums\UserPermission;
+use App\Filament\Concerns\AuthorizesThroughCanMethods;
 use App\Filament\Resources\CashShiftResource\Pages\ListCashShifts;
 use App\Filament\Resources\CashShiftResource\Pages\ViewCashShift;
 use App\Models\CashShift;
@@ -32,6 +34,8 @@ use Illuminate\Validation\ValidationException;
 
 class CashShiftResource extends Resource
 {
+    use AuthorizesThroughCanMethods;
+
     protected static ?string $model = CashShift::class;
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-clock';
@@ -302,7 +306,7 @@ class CashShiftResource extends Resource
             ->label(__('finance.actions.close_shift'))
             ->icon('heroicon-o-lock-closed')
             ->color('danger')
-            ->visible(fn (CashShift $record) => $record->isOpen() && self::userManagesShifts())
+            ->visible(fn (CashShift $record) => $record->isOpen() && FinanceAccess::permits(UserPermission::CloseShift))
             ->fillForm(fn (CashShift $record) => [
                 'computed_cash_income' => number_format($record->computed_cash_income).' SYP',
                 'computed_expenses' => number_format($record->computed_expenses).' SYP',
@@ -359,8 +363,9 @@ class CashShiftResource extends Resource
                 $centerBound = in_array($user->role, [Roles::CenterAdmin(), Roles::Cashier()], true);
 
                 // Server-side re-checks: role + center + shift still open.
-                if (! self::userManagesShifts()
-                    || ($centerBound && $record->center_id !== $user->center_id)) {
+                if (! FinanceAccess::permits(UserPermission::CloseShift)
+                    || ($centerBound && $record->center_id !== $user->center_id)
+                    || ($user->role === Roles::CityAdmin() && (int) $record->center?->city_id !== (int) $user->city_id)) {
                     Notification::make()
                         ->title(__('finance.messages.not_allowed'))
                         ->danger()
@@ -404,17 +409,13 @@ class CashShiftResource extends Resource
             ->icon('heroicon-o-printer')
             ->url(fn (CashShift $record): string => route('cash-shifts.print', $record))
             ->openUrlInNewTab()
-            ->visible(fn (CashShift $record): bool => ! $record->isOpen());
+            ->visible(fn (CashShift $record): bool => ! $record->isOpen() && FinanceAccess::permits(UserPermission::PrintShiftReport));
     }
 
-    /** GeneralAdmin, CenterAdmin and Cashier may open/close shifts (the latter two for their own center only). */
+    /** Whether the signed-in user may open shifts (scoped to their own center or city). */
     public static function userManagesShifts(): bool
     {
-        return in_array(Auth::user()->role, [
-            Roles::GeneralAdmin(),
-            Roles::CenterAdmin(),
-            Roles::Cashier(),
-        ], true);
+        return FinanceAccess::permits(UserPermission::OpenShift);
     }
 
     public static function getPages(): array
@@ -427,13 +428,12 @@ class CashShiftResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return FinanceAccess::allowed() && in_array(Auth::user()->role, [
-            Roles::GeneralAdmin(),
-            Roles::CityAdmin(),
-            Roles::CenterAdmin(),
-            Roles::Observer(),
-            Roles::Cashier(),
-        ], true);
+        return FinanceAccess::permits(UserPermission::ViewShifts);
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        return false;
     }
 
     public static function canCreate(): bool

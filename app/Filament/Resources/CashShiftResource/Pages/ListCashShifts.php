@@ -6,6 +6,7 @@ use App\Enums\Roles;
 use App\Filament\Resources\CashShiftResource;
 use App\Models\CashShift;
 use App\Models\Center;
+use App\Support\FinanceAccess;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -22,6 +23,8 @@ class ListCashShifts extends ListRecords
     {
         $user = Auth::user();
         $isGeneralAdmin = $user->role === Roles::GeneralAdmin();
+        // A city admin opens a shift for one of their city's centers.
+        $picksCenter = $isGeneralAdmin || $user->role === Roles::CityAdmin();
 
         return [
             Action::make('open_shift')
@@ -32,11 +35,11 @@ class ListCashShifts extends ListRecords
                 ->schema([
                     Select::make('center_id')
                         ->label(__('finance.labels.center'))
-                        ->options(fn () => Center::query()->where('is_active', true)->pluck('name', 'id'))
+                        ->options(fn () => FinanceAccess::centerQuery($user)->where('is_active', true)->pluck('name', 'id'))
                         ->searchable()
                         ->preload()
-                        ->required($isGeneralAdmin)
-                        ->visible($isGeneralAdmin),
+                        ->required($picksCenter)
+                        ->visible($picksCenter),
 
                     TextInput::make('opening_cash')
                         ->label(__('finance.labels.opening_cash'))
@@ -59,10 +62,19 @@ class ListCashShifts extends ListRecords
                         return;
                     }
 
-                    // CenterAdmin is always forced to their own center.
-                    $centerId = $user->role === Roles::GeneralAdmin()
+                    // CenterAdmin and Cashier are always forced to their own center.
+                    $centerId = in_array($user->role, [Roles::GeneralAdmin(), Roles::CityAdmin()], true)
                         ? (int) $data['center_id']
                         : (int) $user->center_id;
+
+                    if (! FinanceAccess::canUseCenter($user, $centerId)) {
+                        Notification::make()
+                            ->title(__('finance.messages.not_allowed'))
+                            ->danger()
+                            ->send();
+
+                        return;
+                    }
 
                     if (CashShift::openShiftForCenter($centerId)) {
                         Notification::make()

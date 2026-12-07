@@ -12,6 +12,6 @@ class RolePermissions extends UserPermissions
     {
         parent::mount();
 
-        $this->switchTargetMode('role');
+        $this->setTab('roles');
     }
 }

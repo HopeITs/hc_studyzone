@@ -8,29 +8,51 @@ use App\Enums\Roles;
 use App\Enums\UserPermission;
 use App\Models\RolePermission;
 use App\Models\User;
-use Filament\Forms\Components\Select;
-use Filament\Forms\Components\ToggleButtons;
+use App\Support\PermissionMatrix;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
-use Filament\Schemas\Components\Grid;
-use Filament\Schemas\Components\Section;
-use Filament\Schemas\Components\Text;
-use Filament\Schemas\Schema;
-use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
+use Spatie\Activitylog\Models\Activity;
 
+/**
+ * Permissions as a matrix: sections → modules → actions. Every cell shows the
+ * effective value; a cell that differs from what the target inherits is an
+ * exception, and only exceptions are stored. Turning an action on also turns
+ * on what it needs, and turning one off turns off what needs it.
+ */
 class UserPermissions extends Page
 {
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-shield-check';
 
     protected string $view = 'filament.pages.user-permissions';
 
-    public ?array $data = [];
+    public const LOG_NAME = 'permissions';
 
     #[Locked]
-    public string $targetMode = 'name';
+    public string $tab = 'users';
+
+    public string $search = '';
+
+    public string $roleFilter = 'managers';
+
+    #[Locked]
+    public ?int $userId = null;
+
+    #[Locked]
+    public ?int $roleId = null;
+
+    /** @var array<string, bool> effective value per permission, as edited */
+    #[Locked]
+    public array $choices = [];
+
+    /** @var array<string, bool> effective values as last loaded or saved */
+    #[Locked]
+    public array $saved = [];
+
+    public string $reason = '';
 
     public static function canAccess(): bool
     {
@@ -52,213 +74,156 @@ class UserPermissions extends Page
     public function mount(): void
     {
         abort_unless(static::canAccess(), 403);
-
-        $this->form->fill();
     }
 
-    public function form(Schema $schema): Schema
+    public function setTab(string $tab): void
     {
-        return $schema->statePath('data')->components([
-            $this->targetField()->visible(fn (): bool => $this->targetMode === 'name'),
-            $this->roleField()->visible(fn (): bool => $this->targetMode === 'role'),
-            Text::make(__('general.user_permissions.read_only_role'))
-                ->color('gray')
-                ->visible(fn (): bool => $this->targetRole() !== null && ! $this->canEditTarget()),
-            Text::make(__('general.user_permissions.view_required'))
-                ->color('gray')
-                ->visible(fn (): bool => $this->targetRole() !== null),
-            Grid::make(['default' => 1, 'lg' => 2])
-                ->visible(fn (): bool => $this->targetRole() !== null)
-                ->schema([
-                    $this->permissionCard('students', 'heroicon-o-academic-cap', [
-                        UserPermission::ViewStudents, UserPermission::CreateStudent,
-                        UserPermission::EditStudent, UserPermission::DeleteStudent,
-                    ]),
-                    $this->permissionCard('visits', 'heroicon-o-calendar-days', [
-                        UserPermission::ViewEntries, UserPermission::CreateEntry,
-                        UserPermission::EditEntry, UserPermission::DeleteEntry,
-                    ]),
-                ]),
-            Section::make(__('general.user_permissions.catalog_title'))
-                ->description(__('general.user_permissions.catalog_description'))
-                ->visible(fn (): bool => $this->targetRole() !== null)
-                ->schema([
-                    Grid::make(['default' => 1, 'lg' => 2])->schema($this->catalogCards()),
-                ]),
-        ]);
+        $this->authorizeAccess();
+        abort_unless(in_array($tab, ['users', 'roles', 'history'], true), 422);
+
+        $this->tab = $tab;
+        $this->userId = null;
+        $this->roleId = null;
+        $this->choices = $this->saved = [];
+        $this->reason = '';
     }
 
-    public function switchTargetMode(string $mode): void
+    public function selectUser(int $id): void
     {
-        abort_unless(static::canAccess(), 403);
-        abort_unless(in_array($mode, ['name', 'role'], true), 422);
+        $this->authorizeAccess();
+        $user = User::query()->findOrFail($id);
 
-        if ($mode === $this->targetMode) {
-            return;
+        $this->tab = 'users';
+        $this->userId = $user->getKey();
+        $this->roleId = null;
+        unset($this->target);
+        $this->load();
+    }
+
+    public function selectRole(int $role): void
+    {
+        $this->authorizeAccess();
+        abort_unless(Roles::tryFrom($role) !== null, 422);
+
+        $this->tab = 'roles';
+        $this->roleId = $role;
+        $this->userId = null;
+        unset($this->target);
+        $this->load();
+    }
+
+    public function toggle(string $value): void
+    {
+        $permission = $this->editablePermission($value);
+
+        $this->set($permission, ! ($this->choices[$permission->value] ?? false));
+    }
+
+    /** Turns a whole module on (every available action) or off. */
+    public function toggleModule(string $module, bool $on): void
+    {
+        $this->authorizeEdit();
+        abort_unless(isset(PermissionMatrix::modules()[$module]), 422);
+
+        $definition = PermissionMatrix::modules()[$module];
+        foreach ($on ? [...array_values($definition['columns']), ...$definition['extras']] : [PermissionMatrix::viewOf($module)] as $permission) {
+            if ($this->isAvailable($permission)) {
+                $this->set($permission, $on);
+            }
         }
-
-        $this->targetMode = $mode;
-        unset($this->selectedUser);
-        $this->form->fill();
     }
 
-    private function roleField(): Select
+    public function applyPreset(string $preset): void
     {
-        return Select::make('role_id')
-            ->label(__('general.labels.role'))
-            ->helperText(__('general.user_permissions.roles_help'))
-            ->options(__('general.roles'))
-            ->required()
-            ->live()
-            ->afterStateUpdated(function (): void {
-                $this->form->fill([
-                    ...$this->targetState(),
-                    ...$this->choicesFor(RolePermission::overridesFor((int) $this->targetRole())),
-                ]);
-            });
+        $this->authorizeEdit();
+        abort_unless(in_array($preset, ['inherit', 'read_only', 'full', 'none'], true), 422);
+
+        foreach (UserPermission::cases() as $permission) {
+            if (! $this->isAvailable($permission)) {
+                continue;
+            }
+
+            $this->choices[$permission->value] = match ($preset) {
+                'inherit' => $this->inherited()[$permission->value],
+                'read_only' => in_array($permission, $this->viewPermissions(), true),
+                'full' => true,
+                'none' => false,
+            };
+        }
     }
 
-    protected function targetField(): Select
+    public function copyFrom(int $id): void
     {
-        return Select::make('user_id')
-            ->label(__('general.labels.full_name'))
-            ->placeholder(__('general.user_permissions.search_name'))
-            ->searchable()
-            ->getSearchResultsUsing(fn (string $search): array => $this->eligibleUsers()
-                ->where('name', 'like', '%'.trim($search).'%')
-                ->orderBy('name')
-                ->limit(50)
-                ->get()
-                ->mapWithKeys(fn (User $user): array => [$user->getKey() => $this->userLabel($user)])
-                ->all())
-            ->getOptionLabelUsing(function (int|string $value): ?string {
-                $user = $this->eligibleUsers()->find($value);
+        $this->authorizeEdit();
+        $source = User::query()->findOrFail($id);
 
-                return $user ? $this->userLabel($user) : null;
-            })
-            ->required()
-            ->live()
-            ->afterStateUpdated(function (int|string|null $state): void {
-                unset($this->selectedUser);
-                $this->form->fill([
-                    'user_id' => $state,
-                    ...$this->formPermissions($this->eligibleUsers()->find($state)),
-                ]);
-            });
+        foreach (UserPermission::cases() as $permission) {
+            if ($this->isAvailable($permission)) {
+                $this->choices[$permission->value] = $source->hasPermission($permission);
+            }
+        }
     }
 
-    private function catalogCards(): array
+    public function discard(): void
     {
-        $groups = __('general.user_permissions.catalog');
-
-        return array_map(fn (string $key, array $group): Section => Section::make($group['title'])
-            ->columnSpan(1)
-            ->collapsed()
-            ->schema(array_map(fn (string $label, int $index): ToggleButtons => ToggleButtons::make("catalog_{$key}_{$index}")
-                ->label($label)
-                ->options([
-                    'inherit' => __('general.user_permissions.inherit'),
-                    'allow' => __('general.user_permissions.allow'),
-                    'deny' => __('general.user_permissions.deny'),
-                ])
-                ->grouped()
-                ->fullWidth()
-                ->disabled()
-                ->dehydrated(false), $group['actions'], array_keys($group['actions']))), array_keys($groups), $groups);
-    }
-
-    private function permissionCard(string $group, string $icon, array $permissions): Section
-    {
-        return Section::make(__('general.user_permissions.'.$group))
-            ->icon($icon)
-            ->columnSpan(1)
-            ->schema(array_map(fn (UserPermission $permission): ToggleButtons => ToggleButtons::make($permission->value)
-                ->label(__('general.user_permissions.'.$permission->value))
-                ->options([
-                    'inherit' => __('general.user_permissions.inherit'),
-                    'allow' => __('general.user_permissions.allow'),
-                    'deny' => __('general.user_permissions.deny'),
-                ])
-                ->colors(['inherit' => 'primary', 'allow' => 'success', 'deny' => 'danger'])
-                ->grouped()
-                ->fullWidth()
-                ->helperText(fn (): string => __(
-                    'general.user_permissions.'.($this->inheritedPermission($permission)
-                        ? 'role_allows'
-                        : 'role_denies')
-                ))
-                ->default('inherit')
-                ->disabled(fn (): bool => ! $this->canEditTarget())
-                ->required(), $permissions));
-    }
-
-    public function setAllPermissions(string $choice): void
-    {
-        abort_unless(static::canAccess() && $this->canEditTarget(), 403);
-        abort_unless(in_array($choice, ['inherit', 'allow', 'deny'], true), 422);
-
-        $this->form->fill([
-            ...$this->targetState(),
-            ...array_fill_keys(array_column(UserPermission::cases(), 'value'), $choice),
-        ]);
+        $this->authorizeAccess();
+        $this->choices = $this->saved;
+        $this->reason = '';
     }
 
     public function save(): void
     {
-        abort_unless(static::canAccess(), 403);
+        $this->authorizeEdit();
+        $this->validate(['reason' => ['nullable', 'string', 'max:500']]);
 
-        $data = $this->form->getState();
-        abort_unless($this->canEditTarget(), 403);
-
-        $permissions = [];
+        $changes = $this->pendingChanges();
+        $base = $this->tab === 'roles' ? $this->roleDefaults() : $this->inherited();
+        $overrides = [];
 
         foreach (UserPermission::cases() as $permission) {
-            $choice = $data[$permission->value];
-
-            if ($choice !== 'inherit') {
-                $permissions[$permission->value] = $choice === 'allow';
+            $value = $this->choices[$permission->value] ?? $base[$permission->value];
+            if ($this->isAvailable($permission) && $value !== $base[$permission->value]) {
+                $overrides[$permission->value] = $value;
             }
         }
 
-        $this->persistPermissions($data, $permissions);
+        DB::transaction(function () use ($overrides, $changes): void {
+            $subject = $this->tab === 'roles'
+                ? RolePermission::query()->updateOrCreate(['role' => $this->roleId], ['permissions' => $overrides])
+                : $this->persistUser($overrides);
+
+            if ($changes !== []) {
+                activity(self::LOG_NAME)
+                    ->performedOn($subject)
+                    ->causedBy(auth()->user())
+                    ->withProperties([
+                        'target' => $this->targetLabel(),
+                        'changes' => $changes,
+                        'reason' => trim($this->reason) ?: null,
+                    ])
+                    ->log('updated');
+            }
+        });
+
+        $this->saved = $this->choices;
+        $this->reason = '';
+        unset($this->target);
 
         Notification::make()->success()->title(__('general.user_permissions.saved'))->send();
+        $this->dispatch('close-modal', id: 'review-permissions');
     }
 
-    protected function persistPermissions(array $data, array $permissions): void
+    // ----- What the view reads -------------------------------------------------
+
+    #[Computed]
+    public function target(): ?User
     {
-        if ($this->targetMode === 'role') {
-            $role = $this->targetRole();
-            abort_unless($role !== null && UserPermission::supportsOverrides($role), 403);
-
-            DB::transaction(fn () => RolePermission::query()->updateOrCreate(
-                ['role' => $role],
-                ['permissions' => $permissions],
-            ));
-
-            return;
-        }
-
-        DB::transaction(function () use ($data, $permissions): void {
-            $user = $this->eligibleUsers()->lockForUpdate()->findOrFail($data['user_id']);
-            abort_unless(UserPermission::supportsOverrides((int) $user->role), 403);
-            $user->permission_overrides = $permissions === [] ? null : [
-                'role' => (int) $user->role,
-                'permissions' => $permissions,
-            ];
-            $user->save();
-        });
+        return $this->userId ? User::query()->with(['city', 'center'])->find($this->userId) : null;
     }
 
     public function targetRole(): ?int
     {
-        if ($this->targetMode === 'role') {
-            $role = filter_var($this->data['role_id'] ?? null, FILTER_VALIDATE_INT);
-
-            return $role !== false && Roles::tryFrom($role) !== null ? $role : null;
-        }
-
-        return $this->selectedUser ? (int) $this->selectedUser->role : null;
+        return $this->tab === 'roles' ? $this->roleId : ($this->target ? (int) $this->target->role : null);
     }
 
     public function canEditTarget(): bool
@@ -268,61 +233,246 @@ class UserPermissions extends Page
         return $role !== null && UserPermission::supportsOverrides($role);
     }
 
-    protected function targetState(): array
+    /** @return array<string, bool> what the target gets with no exceptions of its own */
+    public function inherited(): array
     {
-        return $this->targetMode === 'role'
-            ? ['role_id' => $this->targetRole()]
-            : ['user_id' => $this->selectedUser->getKey()];
+        $role = (int) $this->targetRole();
+        $roleOverrides = $this->tab === 'roles' ? [] : RolePermission::overridesFor($role);
+
+        return collect(UserPermission::cases())->mapWithKeys(fn (UserPermission $p): array => [
+            $p->value => $roleOverrides[$p->value] ?? $p->defaultFor($role),
+        ])->all();
     }
 
-    protected function inheritedPermission(UserPermission $permission): bool
+    public function isAvailable(UserPermission $permission): bool
     {
-        $role = $this->targetRole();
-        if ($this->targetMode === 'role') {
-            return $permission->defaultFor((int) $role);
+        return PermissionMatrix::unavailableReason($permission, $this->targetRole()) === null;
+    }
+
+    public function isException(UserPermission $permission): bool
+    {
+        $base = $this->tab === 'roles' ? $this->roleDefaults() : $this->inherited();
+
+        return $this->isAvailable($permission) && ($this->choices[$permission->value] ?? false) !== $base[$permission->value];
+    }
+
+    /** @return list<array{permission: string, label: string, module: string, on: bool, sensitive: bool}> */
+    public function pendingChanges(): array
+    {
+        $changes = [];
+        foreach (UserPermission::cases() as $permission) {
+            $now = $this->choices[$permission->value] ?? null;
+            if ($now !== null && $now !== ($this->saved[$permission->value] ?? null)) {
+                $module = PermissionMatrix::moduleOf()[$permission->value];
+                $changes[] = [
+                    'permission' => $permission->value,
+                    'label' => PermissionMatrix::label($permission),
+                    'module' => __("general.user_permissions.matrix.modules.{$module}"),
+                    'on' => $now,
+                    'sensitive' => PermissionMatrix::isSensitive($module),
+                ];
+            }
         }
 
-        $overrides = once(fn (): array => RolePermission::overridesFor((int) $this->targetRole()));
-
-        return $overrides[$permission->value] ?? $permission->defaultFor((int) $role);
+        return $changes;
     }
 
-    private function eligibleUsers(): Builder
+    public function exceptionCount(): int
     {
-        abort_unless(static::canAccess(), 403);
+        return count(array_filter(UserPermission::cases(), fn (UserPermission $p): bool => $this->isException($p)));
+    }
 
-        return User::query();
+    public function targetLabel(): string
+    {
+        return $this->tab === 'roles'
+            ? __('general.roles.'.$this->roleId)
+            : $this->target->name.' · '.__('general.roles.'.$this->target->role);
+    }
+
+    /** Where the target's data access reaches. */
+    public function scopeLabel(): string
+    {
+        $user = $this->target;
+
+        if ($this->tab === 'roles') {
+            return match ($this->roleId) {
+                Roles::CityAdmin() => __('general.user_permissions.matrix.scope_role_city'),
+                Roles::CenterAdmin(), Roles::Cashier() => __('general.user_permissions.matrix.scope_role_center'),
+                default => __('general.user_permissions.matrix.scope_all'),
+            };
+        }
+
+        return match (true) {
+            $user->center !== null && (int) $user->role !== Roles::CityAdmin() => __('general.user_permissions.matrix.scope_center', ['name' => $user->center->name]),
+            $user->city !== null && (int) $user->role !== Roles::GeneralAdmin() => __('general.user_permissions.matrix.scope_city', ['name' => $user->city->name]),
+            default => __('general.user_permissions.matrix.scope_all'),
+        };
     }
 
     #[Computed]
-    public function selectedUser(): ?User
+    public function users(): Collection
     {
-        $id = $this->data['user_id'] ?? null;
+        $search = trim($this->search);
 
-        return is_int($id) || is_string($id) ? $this->eligibleUsers()->find($id) : null;
+        return User::query()
+            ->with(['city', 'center'])
+            ->when($this->roleFilter === 'managers', fn ($q) => $q->whereIn('role', [Roles::CityAdmin(), Roles::CenterAdmin()]))
+            ->when(is_numeric($this->roleFilter), fn ($q) => $q->where('role', (int) $this->roleFilter))
+            ->when($search !== '', fn ($q) => $q->where(fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%")))
+            ->orderBy('role')->orderBy('name')
+            ->limit(60)
+            ->get();
     }
 
-    private function userLabel(User $user): string
+    public function userExceptionCount(User $user): int
     {
-        return $user->name.' ('.$user->email.') · '.__('general.roles.'.$user->role);
+        $overrides = $user->permission_overrides ?? [];
+
+        return ($overrides['role'] ?? null) === (int) $user->role ? count($overrides['permissions'] ?? []) : 0;
     }
 
-    private function formPermissions(?User $user): array
+    /** @return list<array{role: int, users: int, exceptions: int, editable: bool}> */
+    public function roleSummaries(): array
     {
-        $overrides = $user?->permission_overrides ?? [];
-        $permissions = ($overrides['role'] ?? null) === (int) $user?->role ? $overrides['permissions'] ?? [] : [];
+        $counts = User::query()->selectRaw('role, count(*) as c')->groupBy('role')->pluck('c', 'role');
 
-        return $this->choicesFor($permissions);
+        return collect(Roles::cases())
+            ->reject(fn (Roles $role): bool => $role === Roles::Unknown)
+            ->map(fn (Roles $role): array => [
+                'role' => $role->value,
+                'users' => (int) ($counts[$role->value] ?? 0),
+                'exceptions' => count(RolePermission::overridesFor($role->value)),
+                'editable' => UserPermission::supportsOverrides($role->value),
+            ])->values()->all();
     }
 
-    protected function choicesFor(array $permissions): array
+    /** How many users the open role reaches, and how many keep their own exceptions. */
+    public function roleReach(): array
     {
-        return collect(UserPermission::cases())->mapWithKeys(fn (UserPermission $permission): array => [
-            $permission->value => match ($permissions[$permission->value] ?? null) {
-                true => 'allow',
-                false => 'deny',
-                default => 'inherit',
-            },
+        $users = User::query()->where('role', $this->roleId)->get(['id', 'role', 'permission_overrides']);
+
+        return ['users' => $users->count(), 'with_exceptions' => $users->filter(fn (User $u): bool => $this->userExceptionCount($u) > 0)->count()];
+    }
+
+    #[Computed]
+    public function history(): Collection
+    {
+        return Activity::query()
+            ->where('log_name', self::LOG_NAME)
+            ->with('causer')
+            ->latest('id')
+            ->limit(50)
+            ->get();
+    }
+
+    /** @return list<array{module: string, actions: list<string>}> what the target can open, as they'd see it */
+    public function effectiveSummary(): array
+    {
+        $summary = [];
+        foreach (PermissionMatrix::modules() as $key => $module) {
+            $all = [...array_values($module['columns']), ...$module['extras']];
+            if (! ($this->choices[$all[0]->value] ?? false) || ! $this->isAvailable($all[0])) {
+                continue;
+            }
+
+            $summary[] = [
+                'module' => __("general.user_permissions.matrix.modules.{$key}"),
+                'actions' => collect($all)->filter(fn (UserPermission $p): bool => ($this->choices[$p->value] ?? false) && $this->isAvailable($p))
+                    ->map(fn (UserPermission $p): string => PermissionMatrix::label($p))->values()->all(),
+            ];
+        }
+
+        return $summary;
+    }
+
+    public function copySources(): Collection
+    {
+        return User::query()
+            ->whereIn('role', [Roles::CityAdmin(), Roles::CenterAdmin()])
+            ->whereKeyNot($this->userId)
+            ->orderBy('name')
+            ->limit(100)
+            ->get(['id', 'name', 'role']);
+    }
+
+    // ----- Internals -----------------------------------------------------------
+
+    private function load(): void
+    {
+        $effective = $this->tab === 'roles' ? $this->inheritedWithRoleOverrides() : $this->effectiveForUser();
+        $this->choices = $this->saved = $effective;
+        $this->reason = '';
+    }
+
+    /** @return array<string, bool> */
+    private function effectiveForUser(): array
+    {
+        $user = $this->target;
+
+        return collect(UserPermission::cases())->mapWithKeys(fn (UserPermission $p): array => [$p->value => $user->hasPermission($p)])->all();
+    }
+
+    /** @return array<string, bool> */
+    private function inheritedWithRoleOverrides(): array
+    {
+        $overrides = RolePermission::overridesFor((int) $this->roleId);
+
+        return collect(UserPermission::cases())->mapWithKeys(fn (UserPermission $p): array => [
+            $p->value => $overrides[$p->value] ?? $p->defaultFor((int) $this->roleId),
         ])->all();
+    }
+
+    /** @return array<string, bool> */
+    private function roleDefaults(): array
+    {
+        return collect(UserPermission::cases())->mapWithKeys(fn (UserPermission $p): array => [$p->value => $p->defaultFor((int) $this->roleId)])->all();
+    }
+
+    private function set(UserPermission $permission, bool $on): void
+    {
+        $this->choices[$permission->value] = $on;
+
+        foreach ($on ? PermissionMatrix::requires($permission) : PermissionMatrix::dependents($permission) as $linked) {
+            if ($this->isAvailable($linked) && ($this->choices[$linked->value] ?? false) !== $on) {
+                $this->set($linked, $on);
+            }
+        }
+    }
+
+    /** @return list<UserPermission> */
+    private function viewPermissions(): array
+    {
+        return array_map(fn (string $module): UserPermission => PermissionMatrix::viewOf($module), array_keys(PermissionMatrix::modules()));
+    }
+
+    private function persistUser(array $overrides): User
+    {
+        $user = User::query()->lockForUpdate()->findOrFail($this->userId);
+        abort_unless(UserPermission::supportsOverrides((int) $user->role), 403);
+
+        $user->permission_overrides = $overrides === [] ? null : ['role' => (int) $user->role, 'permissions' => $overrides];
+        $user->save();
+
+        return $user;
+    }
+
+    private function editablePermission(string $value): UserPermission
+    {
+        $this->authorizeEdit();
+        $permission = UserPermission::tryFrom($value);
+        abort_unless($permission !== null && $this->isAvailable($permission), 422);
+
+        return $permission;
+    }
+
+    private function authorizeAccess(): void
+    {
+        abort_unless(static::canAccess(), 403);
+    }
+
+    private function authorizeEdit(): void
+    {
+        $this->authorizeAccess();
+        abort_unless($this->canEditTarget(), 403);
     }
 }
