@@ -22,6 +22,7 @@ enum InventoryUnit: string
     case Gram = 'gram';
     case Ream = 'ream';
     case Meter = 'meter';
+    case Liter = 'liter';
 
     public static function default(): self
     {

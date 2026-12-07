@@ -68,6 +68,7 @@ return [
         'bottle' => 'عبوة',
         'sheet' => 'ورقة',
         'gram' => 'غرام',
+        'liter' => 'ليتر',
     ],
 
     'movement_types' => [
