@@ -26,6 +26,9 @@ beforeEach(function () {
     $this->student = Student::factory()->create(['street_id' => $street->id]);
     $this->start = today()->startOfMonth();
     $this->end = today()->endOfMonth()->startOfDay();
+
+    // Every center has a monthly subscription, unless a test says otherwise.
+    AdmissionPrice::schedule(null, EntryType::Monthly, 2000, $this->start->toDateString());
 });
 
 function subscriptionVisit($test, Center $center, string $time): StudentEntry
@@ -52,7 +55,6 @@ function registerSubscription($test, Center $center, int $amount, $from = null, 
 }
 
 it('covers the monthly visits of the student in every center of the city, not in another city', function () {
-    AdmissionPrice::schedule(null, EntryType::Monthly, 2000, $this->start->toDateString());
     registerSubscription($this, $this->center, 1500);
 
     $here = subscriptionVisit($this, $this->center, $this->start->toDateString().' 09:00:00');
@@ -68,7 +70,6 @@ it('covers the monthly visits of the student in every center of the city, not in
 });
 
 it('replaces the automatic fee with the registered amount, and gives it back when deleted', function () {
-    AdmissionPrice::schedule(null, EntryType::Monthly, 2000, $this->start->toDateString());
     $visit = subscriptionVisit($this, $this->center, $this->start->toDateString().' 09:00:00');
 
     $reports = app(FinanceReportService::class);
@@ -124,9 +125,12 @@ it('keeps a locked month closed to adding, changing and deleting subscriptions',
         ->and($subscription->fresh()->amount)->toBe(1500);
 });
 
-it('adds a subscription from the student page with amount, start and end', function () {
+it('adds a subscription from the student page at the price of the admission categories', function () {
     Filament::setCurrentPanel('admin');
     $this->actingAs($this->admin);
+
+    // The center has its own price; whatever amount the form sends is ignored.
+    AdmissionPrice::schedule($this->center->id, EntryType::Monthly, 1750, $this->start->toDateString());
 
     Livewire::test(SubscriptionsRelationManager::class, [
         'ownerRecord' => $this->student,
@@ -135,7 +139,7 @@ it('adds a subscription from the student page with amount, start and end', funct
         ->assertOk()
         ->callTableAction('create', data: [
             'center_id' => $this->center->id,
-            'amount' => 1750,
+            'amount' => 5,
             'starts_on' => $this->start->toDateString(),
             'ends_on' => $this->end->toDateString(),
         ])
@@ -160,4 +164,52 @@ it('lets a center admin register subscriptions in their own center only', functi
     expect(SubscriptionsRelationManager::allowsCenter($this->center->id))->toBeTrue()
         ->and(SubscriptionsRelationManager::allowsCenter($this->sameCity->id))->toBeFalse()
         ->and(array_keys(SubscriptionsRelationManager::centerOptions()))->toBe([$this->center->id]);
+});
+
+it('offers only the centers that have a monthly subscription, and refuses any other', function () {
+    Filament::setCurrentPanel('admin');
+    $this->actingAs($this->admin);
+
+    // No default price: only one center has a monthly subscription.
+    AdmissionPrice::query()->delete();
+    AdmissionPrice::schedule($this->center->id, EntryType::Monthly, 1800, $this->start->toDateString());
+
+    expect(array_keys(SubscriptionsRelationManager::centerOptions($this->start->toDateString())))->toBe([$this->center->id])
+        ->and(array_keys(SubscriptionsRelationManager::centerOptions($this->start->copy()->subDay()->toDateString())))->toBe([])
+        ->and(fn () => registerSubscription($this, $this->sameCity, 1800))->toThrow(ValidationException::class);
+
+    Livewire::test(SubscriptionsRelationManager::class, [
+        'ownerRecord' => $this->student,
+        'pageClass' => ViewStudent::class,
+    ])
+        ->callTableAction('create', data: [
+            'center_id' => $this->sameCity->id,
+            'starts_on' => $this->start->toDateString(),
+            'ends_on' => $this->end->toDateString(),
+        ]);
+
+    expect(StudentSubscription::count())->toBe(0);
+
+    $subscription = registerSubscription($this, $this->center, 1800);
+
+    // Moving it to a center without a subscription is refused too.
+    expect(fn () => $subscription->update(['center_id' => $this->sameCity->id]))->toThrow(ValidationException::class)
+        ->and($subscription->fresh()->center_id)->toBe($this->center->id);
+});
+
+it('follows a corrected or new monthly price, like the monthly visits do', function () {
+    $subscription = registerSubscription($this, $this->center, 2000);
+    $elsewhere = registerSubscription($this, $this->otherCity, 2000);
+
+    // The default price is corrected: every subscription under it follows.
+    AdmissionPrice::query()->sole()->correct(2500, null);
+
+    expect($subscription->fresh()->amount)->toBe(2500)
+        ->and($elsewhere->fresh()->amount)->toBe(2500);
+
+    // One center gets its own price from the same day: only its subscription changes.
+    AdmissionPrice::schedule($this->center->id, EntryType::Monthly, 1800, $this->start->toDateString());
+
+    expect($subscription->fresh()->amount)->toBe(1800)
+        ->and($elsewhere->fresh()->amount)->toBe(2500);
 });

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\EntryType;
 use App\Support\MonthlySubscription;
 use App\Traits\ActivityLog;
 use Illuminate\Database\Eloquent\Model;
@@ -114,6 +115,11 @@ class StudentSubscription extends Model
             }
         }
 
+        // Only a center that has a monthly subscription price may take one.
+        if (! $this->exists || $this->isDirty(['center_id', 'starts_on'])) {
+            static::approvedAmount((int) $this->center_id, $this->starts_on->toDateString());
+        }
+
         // One student's subscriptions are checked one at a time.
         Student::query()->whereKey($this->student_id)->lockForUpdate()->first();
 
@@ -136,6 +142,18 @@ class StudentSubscription extends Model
                 'to' => $overlapping->ends_on->toDateString(),
             ]);
         }
+    }
+
+    /**
+     * The monthly subscription price set for a center in the admission
+     * categories on a day; a center without one takes no subscription.
+     *
+     * @throws ValidationException
+     */
+    public static function approvedAmount(int $centerId, string $date): int
+    {
+        return AdmissionPrice::amountOn($centerId, EntryType::Monthly, $date)
+            ?? static::fail('center_id', 'no_monthly_price', ['date' => $date]);
     }
 
     /** @throws ValidationException */

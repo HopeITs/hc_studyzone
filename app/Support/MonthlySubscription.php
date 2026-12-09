@@ -140,6 +140,8 @@ class MonthlySubscription
     /** Re-read the fee of the charged visits between two days after a price change. */
     public static function recalculateFees(?int $centerId, string $from, ?string $to): void
     {
+        static::recalculateSubscriptions($centerId, $from, $to);
+
         $to = min($to ?? today()->toDateString(), today()->toDateString());
 
         if ($to < $from) {
@@ -163,6 +165,38 @@ class MonthlySubscription
                 ->where('center_id', $group->center_id)
                 ->whereDate('entry_time', $group->day)
                 ->update(['monthly_admission_fee' => AdmissionPrice::amountOn((int) $group->center_id, EntryType::Monthly, (string) $group->day)]);
+        }
+    }
+
+    /**
+     * Re-read the amount of the subscriptions registered to start between
+     * two days after a price change, scheduled ones included. One left
+     * without a price keeps the amount it was paid with.
+     */
+    protected static function recalculateSubscriptions(?int $centerId, string $from, ?string $to): void
+    {
+        if (! Schema::hasTable('student_subscriptions')) {
+            return;
+        }
+
+        $groups = DB::table('student_subscriptions')
+            ->when($centerId !== null, fn ($query) => $query->where('center_id', $centerId))
+            ->whereDate('starts_on', '>=', $from)
+            ->when($to !== null, fn ($query) => $query->whereDate('starts_on', '<=', $to))
+            ->select('center_id', 'starts_on')
+            ->distinct()
+            ->get();
+
+        foreach ($groups as $group) {
+            $day = substr((string) $group->starts_on, 0, 10);
+            $amount = AdmissionPrice::amountOn((int) $group->center_id, EntryType::Monthly, $day);
+
+            if ($amount !== null) {
+                DB::table('student_subscriptions')
+                    ->where('center_id', $group->center_id)
+                    ->whereDate('starts_on', $day)
+                    ->update(['amount' => $amount]);
+            }
         }
     }
 
