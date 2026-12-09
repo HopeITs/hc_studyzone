@@ -83,6 +83,26 @@ class AdmissionPrice extends Model
         return $amount === null ? null : (int) $amount;
     }
 
+    /**
+     * The centers a category has a price in on a day: null when the default
+     * price covers every center, else those with a price of their own.
+     *
+     * @return list<int>|null
+     */
+    public static function centerIdsOn(EntryType $type, string $date): ?array
+    {
+        $centerIds = static::query()
+            ->where('entry_type', $type->value)
+            ->covering($date)
+            ->pluck('center_id');
+
+        if ($centerIds->contains(null)) {
+            return null;
+        }
+
+        return $centerIds->map(fn ($id): int => (int) $id)->unique()->values()->all();
+    }
+
     public static function dailyFeeOn(int $centerId, string $date): ?int
     {
         return static::amountOn($centerId, EntryType::Daily, $date);

@@ -96,10 +96,18 @@ class SubscriptionsRelationManager extends RelationManager
         return static::centerScope(Center::query())->where('id', $centerId)->exists();
     }
 
-    /** @return array<int, string> */
-    public static function centerOptions(): array
+    /**
+     * The user's centers that have a monthly subscription price in the
+     * admission categories on the day the subscription starts.
+     *
+     * @return array<int, string>
+     */
+    public static function centerOptions(mixed $date = null): array
     {
+        $priced = AdmissionPrice::centerIdsOn(EntryType::Monthly, Carbon::parse($date ?: today())->toDateString());
+
         return static::centerScope(Center::query()->where('is_active', 1))
+            ->when($priced !== null, fn (Builder $query) => $query->whereIn('id', $priced))
             ->orderBy('order')
             ->get()
             ->pluck('name', 'id')
@@ -140,7 +148,9 @@ class SubscriptionsRelationManager extends RelationManager
         return [
             Select::make('center_id')
                 ->label(__('general.subscriptions.center'))
-                ->options(fn (): array => static::centerOptions())
+                ->helperText(__('general.subscriptions.center_help'))
+                ->options(fn (Get $get): array => static::centerOptions($get('starts_on')))
+                ->validationMessages(['in' => __('general.subscriptions.errors.center_without_subscription')])
                 ->default(fn (): ?int => static::defaultCenterId())
                 ->searchable()
                 ->required()
@@ -151,19 +161,18 @@ class SubscriptionsRelationManager extends RelationManager
                 ->helperText(__('general.subscriptions.amount_help'))
                 ->suffix(fn (): string => AdmissionCategoryResource::currency())
                 ->default(fn (): ?int => static::suggestedAmount(static::defaultCenterId(), today()))
-                ->integer()
-                ->minValue(0)
-                ->maxValue(100000000)
-                ->rules(fn (): array => FinanceDisplay::enabled() ? ['multiple_of:100'] : [])
-                ->required(),
+                // Always the price of the admission categories, read again on saving.
+                ->readOnly()
+                ->dehydrated(false),
             DatePicker::make('starts_on')
                 ->label(__('general.subscriptions.starts_on'))
                 ->default(fn (): string => today()->toDateString())
                 ->required()
                 ->live()
-                ->afterStateUpdated(function ($state, Set $set): void {
+                ->afterStateUpdated(function ($state, Get $get, Set $set): void {
                     if ($state) {
                         $set('ends_on', MonthlySubscription::coveredUntil(Carbon::parse($state))->toDateString());
+                        $set('amount', static::suggestedAmount($get('center_id'), $state));
                     }
                 }),
             DatePicker::make('ends_on')
@@ -197,21 +206,34 @@ class SubscriptionsRelationManager extends RelationManager
 
         return static::reportingErrors(function () use ($subscription, $data): StudentSubscription {
             static::assertCenterAllowed((int) $data['center_id']);
-            $subscription->update(static::attributes($data));
+            $subscription->update(static::attributes($data, $subscription));
 
             return $subscription;
         });
     }
 
-    /** @return array<string, mixed> */
-    protected static function attributes(array $data): array
+    /**
+     * The amount is the monthly subscription price of the center on the
+     * start day; a subscription keeps the amount it was paid with as long
+     * as its center and start stay.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws ValidationException when the center has no monthly subscription
+     */
+    protected static function attributes(array $data, ?StudentSubscription $current = null): array
     {
-        $amount = (int) $data['amount'];
+        $centerId = (int) $data['center_id'];
+        $start = Carbon::parse($data['starts_on'])->toDateString();
+
+        $unchanged = $current !== null
+            && $current->center_id === $centerId
+            && $current->starts_on->toDateString() === $start;
 
         return [
-            'center_id' => (int) $data['center_id'],
-            'amount' => FinanceDisplay::enabled() ? intdiv($amount, 100) : $amount,
-            'starts_on' => Carbon::parse($data['starts_on'])->toDateString(),
+            'center_id' => $centerId,
+            'amount' => $unchanged ? $current->amount : StudentSubscription::approvedAmount($centerId, $start),
+            'starts_on' => $start,
             'ends_on' => Carbon::parse($data['ends_on'])->toDateString(),
             'notes' => $data['notes'] ?? null,
         ];
@@ -260,6 +282,8 @@ class SubscriptionsRelationManager extends RelationManager
     {
         return $table
             ->modifyQueryUsing(fn (Builder $query) => $query->with(['center', 'user']))
+            ->modelLabel(__('general.subscriptions.single'))
+            ->pluralModelLabel(__('general.subscriptions.plural'))
             ->description(__('general.subscriptions.help'))
             ->defaultSort('starts_on', 'desc')
             ->columns([
