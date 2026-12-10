@@ -64,6 +64,21 @@ return [
         'add_line' => 'Add Line',
     ],
 
+    'legacy_import' => [
+        'group' => 'Import',
+        'upload' => 'Upload old system (Java) sales',
+        'download_template' => 'Download empty template',
+        'heading' => 'Import old system sales',
+        'description' => 'Upload the Excel file produced by the Java conversion command and choose the center the sales belong to. Each old invoice (day) becomes a paid invoice on its date, without stock deduction. Re-uploading a newer file only adds the new days. If there is any error, nothing is saved.',
+        'file' => 'Excel file (.xlsx)',
+        'submit' => 'Import',
+        'success' => 'Imported: :created new invoices, :replaced updated, :skipped already present',
+        'success_body' => 'Period: :first → :last — :lines lines totalling :total SYP — new items: :items',
+        'failed' => 'Nothing was saved — fix these errors in the file and upload again',
+        'more_errors' => 'and :count more errors',
+        'unreadable' => 'The file could not be read — make sure it is the old system sales file with unchanged headers.',
+        'wrong_template' => 'This is not the old system sales file — download the right template.',
+    ],
     'messages' => [
         'collect_confirm' => 'The invoice will be collected and items deducted from stock. Are you sure?',
         'cancel_confirm' => 'The invoice will be cancelled, and items returned to stock if it was paid. Are you sure?',
