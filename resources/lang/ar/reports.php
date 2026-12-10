@@ -44,6 +44,8 @@ return [
     'admission' => [
         'admission_daily' => 'رسوم الدخول اليومي',
         'admission_daily_description' => 'عدد الدخوليات اليومية: ',
+        'admission_daily_reduced' => 'رسوم الدخول اليومي المخفّض',
+        'admission_daily_reduced_description' => 'عدد الدخوليات اليومية المخفّضة: ',
         'admission_monthly' => 'الاشتراكات الشهرية',
         'admission_monthly_description' => 'عدد الاشتراكات الشهرية المدفوعة: ',
         'registered_subscriptions_description' => 'عدد الاشتراكات الشهرية المسجّلة للطلاب: ',

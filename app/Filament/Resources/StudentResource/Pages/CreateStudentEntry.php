@@ -8,6 +8,7 @@ use App\Enums\Roles;
 use App\Filament\Resources\EntryResource;
 use App\Filament\Resources\StudentResource;
 use App\Helpers\ServiceHelper;
+use App\Models\AdmissionPrice;
 use App\Models\Center;
 use App\Models\EntryService;
 use App\Models\LockedMonth;
@@ -16,6 +17,7 @@ use App\Models\ServiceCategory;
 use App\Models\ServicePrice;
 use App\Models\StudentEntry;
 use App\Services\EntryInvoiceService;
+use App\Support\DiscountReasonField;
 use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
@@ -142,6 +144,7 @@ class CreateStudentEntry extends Page
             'entry_time' => $entry->entry_time,
             'services' => $regularServices,
             'day_services' => $dayServiceIds,
+            ...DiscountReasonField::fill($entry),
         ]);
     }
 
@@ -182,7 +185,11 @@ class CreateStudentEntry extends Page
                         Select::make('entry_type')
                             ->label(__('general.labels.entry_type'))
                             ->default(1)
-                            ->options(__('general.entry-types'))
+                            ->options(fn (callable $get): array => AdmissionPrice::entryTypeOptions(
+                                $get('center_id') ?? auth()->user()->center_id,
+                                $get('entry_time'),
+                                $this->entryInstance?->entry_type,
+                            ))
                             ->live()
                             ->afterStateUpdated(function ($state, callable $set, callable $get) {
                                 if (! in_array((int) $get('purpose'), EntryPurpose::forEntryType((int) $state), true)) {
@@ -220,6 +227,8 @@ class CreateStudentEntry extends Page
                             ->inline()
                             ->required()
                             ->columnSpan(1),
+
+                        ...DiscountReasonField::components($this->entryInstance),
                     ])
                     ->columns(4),
 
@@ -599,6 +608,7 @@ class CreateStudentEntry extends Page
                 'entry_type' => $data['entry_type'],
                 'purpose' => $data['purpose'],
                 'entry_time' => $data['entry_time'],
+                ...DiscountReasonField::attributes($data),
             ]);
 
             $entry = $this->entryInstance;
@@ -617,6 +627,7 @@ class CreateStudentEntry extends Page
                 'entry_type' => $data['entry_type'],
                 'purpose' => $data['purpose'],
                 'entry_time' => $data['entry_time'],
+                ...DiscountReasonField::attributes($data),
             ]);
         }
 

@@ -5,6 +5,7 @@ namespace App\Filament\Resources\EntryResource\Widgets;
 use App\Enums\EntryPurpose;
 use App\Enums\EntryType;
 use App\Filament\Resources\EntryResource\Pages\ListEntries;
+use App\Models\DiscountReason;
 use App\Models\EntryService;
 use App\Models\Service;
 use App\Models\StudentEntry;
@@ -46,6 +47,7 @@ class EntryStats extends BaseWidget
             'study' => __('general.labels.studying_entries'),
             'free' => __('general.entry-types.'.EntryType::Free()),
             'daily' => __('general.entry-types.'.EntryType::Daily()),
+            'daily_reduced' => __('general.entry-types.'.EntryType::DailyReduced()),
             'monthly' => __('general.entry-types.'.EntryType::Monthly()),
             'course' => __('general.entry-types.'.EntryType::Course()),
             'hall' => __('general.entry-types.'.EntryType::Hall()),
@@ -175,28 +177,8 @@ class EntryStats extends BaseWidget
             ->groupBy('entry_type')
             ->pluck('total', 'entry_type');
 
-        $dailyCount = (int) ($entryTypeCounts[EntryType::Daily()] ?? 0);
-        $daily = Stat::make(__('general.entry-types.'.EntryType::Daily()), $dailyCount);
-
-        if (! Schema::hasColumn('student_entries', 'daily_admission_fee')) {
-            $daily->description(new HtmlString('<span class="donor-hide">'.e(__('general.admission_preview.fees_pending')).'</span>'));
-        } elseif (! in_array('daily', $this->hiddenCards, true)) {
-            $fees = $this->getPageTableQuery()
-                ->where('entry_type', EntryType::Daily())
-                ->reorder()
-                ->toBase()
-                ->selectRaw('SUM(daily_admission_fee) as total, COUNT(daily_admission_fee) as priced')
-                ->first();
-
-            $description = $dailyCount > 0 && (int) $fees->priced === 0
-                ? __('general.admission_preview.no_recorded_fees')
-                : __('general.admission_preview.'.((int) $fees->priced < $dailyCount ? 'partial_total' : 'daily_total'), [
-                    'amount' => FinanceDisplay::format((int) $fees->total),
-                    'currency' => __('general.admission_preview.'.(FinanceDisplay::enabled() ? 'old' : 'new')),
-                ]);
-
-            $daily->description(new HtmlString('<span class="donor-hide">'.e($description).'</span>'));
-        }
+        $daily = $this->dailyStat(EntryType::Daily, 'daily', (int) ($entryTypeCounts[EntryType::Daily()] ?? 0));
+        $dailyReduced = $this->dailyStat(EntryType::DailyReduced, 'daily_reduced', (int) ($entryTypeCounts[EntryType::DailyReduced()] ?? 0));
 
         $monthly = Stat::make(__('general.entry-types.'.EntryType::Monthly()), (int) ($entryTypeCounts[EntryType::Monthly()] ?? 0));
 
@@ -256,6 +238,7 @@ class EntryStats extends BaseWidget
             'free' => Stat::make(__('general.entry-types.'.EntryType::Free()), (int) ($entryTypeCounts[EntryType::Free()] ?? 0))
                 ->extraAttributes(['class' => 'donor-hide']),
             'daily' => $daily,
+            'daily_reduced' => $dailyReduced,
             'monthly' => $monthly,
             'course' => Stat::make(__('general.entry-types.'.EntryType::Course()), (int) ($entryTypeCounts[EntryType::Course()] ?? 0)),
             'hall' => Stat::make(__('general.entry-types.'.EntryType::Hall()), (int) ($entryTypeCounts[EntryType::Hall()] ?? 0)),
@@ -271,5 +254,60 @@ class EntryStats extends BaseWidget
         ];
 
         return array_diff_key($stats, array_flip($this->hiddenCards));
+    }
+
+    /** The visits of a daily category (regular or reduced) with the fees they paid. */
+    private function dailyStat(EntryType $type, string $card, int $count): Stat
+    {
+        $stat = Stat::make(__('general.entry-types.'.$type->value), $count);
+
+        if (! Schema::hasColumn('student_entries', 'daily_admission_fee')) {
+            return $stat->description(new HtmlString('<span class="donor-hide">'.e(__('general.admission_preview.fees_pending')).'</span>'));
+        }
+
+        if (in_array($card, $this->hiddenCards, true)) {
+            return $stat;
+        }
+
+        $fees = $this->getPageTableQuery()
+            ->where('entry_type', $type->value)
+            ->reorder()
+            ->toBase()
+            ->selectRaw('SUM(daily_admission_fee) as total, COUNT(daily_admission_fee) as priced')
+            ->first();
+
+        $description = $count > 0 && (int) $fees->priced === 0
+            ? __('general.admission_preview.no_recorded_fees')
+            : __('general.admission_preview.'.((int) $fees->priced < $count ? 'partial_total' : 'daily_total'), [
+                'amount' => FinanceDisplay::format((int) $fees->total),
+                'currency' => __('general.admission_preview.'.(FinanceDisplay::enabled() ? 'old' : 'new')),
+            ]);
+
+        $html = '<span class="donor-hide">'.e($description).'</span>';
+
+        if ($type === EntryType::DailyReduced && $count > 0 && Schema::hasColumn('student_entries', 'discount_reason_id')) {
+            $html .= '<br><span class="donor-hide">'.e($this->reasonBreakdown()).'</span>';
+        }
+
+        return $stat->description(new HtmlString($html));
+    }
+
+    /** «reason: count · …» of the reduced daily visits in the table. */
+    private function reasonBreakdown(): string
+    {
+        $counts = $this->getPageTableQuery()
+            ->where('entry_type', EntryType::DailyReduced())
+            ->reorder()
+            ->toBase()
+            ->selectRaw('discount_reason_id, COUNT(*) as total')
+            ->groupBy('discount_reason_id')
+            ->pluck('total', 'discount_reason_id');
+
+        $names = DiscountReason::query()->whereIn('id', $counts->keys()->filter())->pluck('name', 'id');
+
+        return $counts
+            ->sortDesc()
+            ->map(fn ($total, $id): string => ($names[$id] ?? __('general.discount_reasons.other')).': '.$total)
+            ->implode(' · ');
     }
 }

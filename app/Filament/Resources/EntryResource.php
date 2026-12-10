@@ -3,6 +3,7 @@
 namespace App\Filament\Resources;
 
 use App\Enums\EntryPurpose;
+use App\Enums\EntryType;
 use App\Enums\Gender;
 use App\Enums\Religion;
 use App\Enums\Roles;
@@ -17,10 +18,12 @@ use App\Filament\Resources\EntryResource\RelationManagers\ServicesRelationManage
 use App\Filament\Resources\EntryResource\Widgets\EntryStats;
 use App\Filament\Resources\EntryResource\Widgets\EntryTypeChart;
 use App\Helpers\ServiceHelper;
+use App\Models\DiscountReason;
 use App\Models\Education;
 use App\Models\LockedMonth;
 use App\Models\StudentEducation;
 use App\Models\StudentEntry;
+use App\Support\DiscountReasonField;
 use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -76,6 +79,7 @@ class EntryResource extends Resource
             'student.studentEducations',
             'center.city',
             'services.service',
+            'discountReason',
         ]);
 
         return match (true) {
@@ -181,6 +185,12 @@ class EntryResource extends Resource
                     ->sortable()
                     ->formatStateUsing(fn ($state, $record) => \App\Support\MonthlySubscription::typeLabel((int) $state, $record->monthly_status ?? null))
                     ->color(fn ($record): ?string => ($record->monthly_status ?? null) === \App\Support\MonthlySubscription::COVERED ? 'info' : null),
+
+                TextColumn::make('discount_reason')
+                    ->label(__('general.discount_reasons.field'))
+                    ->state(fn (StudentEntry $record): ?string => $record->discountReasonLabel())
+                    ->placeholder('—')
+                    ->toggleable(),
 
                 TextColumn::make('purpose')
                     ->label(__('general.labels.purpose'))
@@ -331,6 +341,17 @@ class EntryResource extends Resource
                         \App\Support\MonthlySubscription::COVERED => __('general.admission_categories.monthly_covered'),
                     ])
                     ->visible(fn (): bool => \Illuminate\Support\Facades\Schema::hasColumn('student_entries', 'monthly_status'))
+                    ->columnSpan(1),
+
+                SelectFilter::make('discount_reason')
+                    ->label(__('general.discount_reasons.field'))
+                    ->options(fn (): array => DiscountReason::query()->orderBy('name')->pluck('name', 'id')->all()
+                        + [DiscountReasonField::OTHER => __('general.discount_reasons.other')])
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                        null, '' => $query,
+                        DiscountReasonField::OTHER => $query->where('entry_type', EntryType::DailyReduced())->whereNull('discount_reason_id'),
+                        default => $query->where('discount_reason_id', (int) $data['value']),
+                    })
                     ->columnSpan(1),
 
                 SelectFilter::make('purpose')
