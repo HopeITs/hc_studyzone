@@ -46,6 +46,10 @@ Route::group(['middleware' => ['auth', EnsureUserIsActive::class]], function () 
 
     Route::get('/expenses/{expense}/receipt', ExpenseReceiptController::class)
         ->name('expenses.receipt');
+
+    // The permissions page now lives inside the users page; keep old bookmarks working.
+    Route::redirect('/user-permissions', '/users');
+    Route::redirect('/role-permissions', '/users/roles');
 });
 
 Route::group(['middleware' => ['auth']], function () {

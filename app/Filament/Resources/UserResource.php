@@ -5,12 +5,15 @@ namespace App\Filament\Resources;
 use App\Enums\Roles;
 use App\Enums\UserPermission;
 use App\Filament\Concerns\AuthorizesWithPermissions;
-use App\Filament\Resources\UserResource\Pages;
 use App\Filament\Resources\UserResource\Pages\CreateUser;
 use App\Filament\Resources\UserResource\Pages\EditUser;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
+use App\Filament\Resources\UserResource\Pages\ManageRolePermissions;
+use App\Filament\Resources\UserResource\Pages\ManageUserPermissions;
+use App\Filament\Resources\UserResource\Pages\PermissionHistory;
 use App\Models\Center;
 use App\Models\User;
+use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -18,6 +21,8 @@ use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Pages\Enums\SubNavigationPosition;
+use Filament\Resources\Pages\Page;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\BadgeColumn;
@@ -31,7 +36,17 @@ use Illuminate\Validation\ValidationException;
 
 class UserResource extends Resource
 {
-    use AuthorizesWithPermissions;
+    use AuthorizesWithPermissions {
+        userCan as permissionAllows;
+    }
+
+    /** Roles that may open the users page at all; center admins are data-entry volunteers with nobody under them. */
+    public const VIEWER_ROLES = [Roles::GeneralAdmin, Roles::CityAdmin, Roles::Observer];
+
+    /** Activity log name for permission changes, shown on the history tab. */
+    public const PERMISSIONS_LOG = 'permissions';
+
+    protected static ?SubNavigationPosition $subNavigationPosition = SubNavigationPosition::Top;
 
     protected static ?string $model = User::class;
 
@@ -62,6 +77,42 @@ class UserResource extends Resource
             'edit' => UserPermission::EditUser,
             'delete' => UserPermission::DeleteUser,
         ];
+    }
+
+    /**
+     * Only the general admin creates, edits or removes accounts; the other
+     * viewer roles may at most look, within scopeForUser(). A permission
+     * stored earlier for another role is ignored, so it cannot reopen creation.
+     */
+    public static function userCan(string $ability): bool
+    {
+        $role = (int) auth()->user()?->role;
+
+        if ($ability !== 'view' && $role !== Roles::GeneralAdmin()) {
+            return false;
+        }
+
+        $viewers = array_map(fn (Roles $r): int => $r->value, self::VIEWER_ROLES);
+
+        return in_array($role, $viewers, true) && static::permissionAllows($ability);
+    }
+
+    /** The permissions tab: the general admin sees every account's, a city admin their own users'. */
+    public static function canViewPermissions(User $record): bool
+    {
+        return match ((int) auth()->user()?->role) {
+            Roles::GeneralAdmin() => static::canEditPermissions(),
+            Roles::CityAdmin() => static::canView($record),
+            default => false,
+        };
+    }
+
+    /** Changing permissions, for one account or a whole role, stays with the general admin. */
+    public static function canEditPermissions(): bool
+    {
+        $user = auth()->user();
+
+        return (int) $user?->role === Roles::GeneralAdmin() && (bool) $user->is_active;
     }
 
     /**
@@ -264,6 +315,12 @@ class UserResource extends Resource
             ->recordActions([
                 ViewAction::make(),
                 EditAction::make(),
+                Action::make('permissions')
+                    ->label(__('general.user_permissions.matrix.tabs.permissions'))
+                    ->icon('heroicon-o-shield-check')
+                    ->color('gray')
+                    ->url(fn (User $record): string => static::getUrl('permissions', ['record' => $record]))
+                    ->visible(fn (User $record): bool => static::canViewPermissions($record)),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
@@ -284,7 +341,26 @@ class UserResource extends Resource
         return [
             'index' => ListUsers::route('/'),
             'create' => CreateUser::route('/create'),
+            'roles' => ManageRolePermissions::route('/roles'),
+            'history' => PermissionHistory::route('/permissions-history'),
             'edit' => EditUser::route('/{record}/edit'),
+            'permissions' => ManageUserPermissions::route('/{record}/permissions'),
         ];
+    }
+
+    /** Tabs above the users list: users, role permissions, permission history. */
+    public static function listSubNavigation(Page $page): array
+    {
+        $items = $page->generateNavigationItems([ListUsers::class, ManageRolePermissions::class, PermissionHistory::class]);
+
+        return count($items) > 1 ? $items : [];
+    }
+
+    /** Tabs on one account: its details and its permissions. */
+    public static function getRecordSubNavigation(Page $page): array
+    {
+        $items = $page->generateNavigationItems([EditUser::class, ManageUserPermissions::class]);
+
+        return count($items) > 1 ? $items : [];
     }
 }

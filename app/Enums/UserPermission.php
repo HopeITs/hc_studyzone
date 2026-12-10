@@ -232,8 +232,11 @@ enum UserPermission: string
 
             self::ViewServices, self::ViewFinancialReport, self::PrintFinancialReport => [$ga, $city, $center, $observer],
 
-            self::ViewEducations, self::ViewCities, self::ViewStreets, self::ViewUsers,
+            self::ViewEducations, self::ViewCities, self::ViewStreets,
             self::ViewActivityLog, self::ViewStudentAudit, self::ViewEntryAudit => [$ga, $observer],
+
+            // City admins see the accounts in their own city (UserResource::scopeForUser()).
+            self::ViewUsers => [$ga, $city, $observer],
 
             self::ViewInventory, self::ExportInventory,
             self::ViewShifts, self::PrintShiftReport => [$ga, $city, $center, $observer, $cashier],

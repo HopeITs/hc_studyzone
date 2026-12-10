@@ -36,15 +36,18 @@ final class PermissionMatrix
                 'student_educations' => self::module([P::ViewStudentEducations, P::AddStudentEducation, P::EditStudentEducation, P::DeleteStudentEducation]),
             ],
             'finance' => [
-                'invoices' => self::module([P::ViewInvoices, P::CreateInvoice, P::EditInvoice], [
-                    P::OpenPointOfSale, P::SaveUnpaidInvoice, P::CollectInvoice, P::CancelInvoice, P::PrintInvoice, P::RecordTeamAllocation,
+                // Invoices are never deleted; cancelling one is the closest action, so it sits in the delete column.
+                'invoices' => self::module(['view' => P::ViewInvoices, 'create' => P::CreateInvoice, 'edit' => P::EditInvoice, 'delete' => P::CancelInvoice], [
+                    P::OpenPointOfSale, P::SaveUnpaidInvoice, P::CollectInvoice, P::PrintInvoice, P::RecordTeamAllocation,
                 ]),
                 'expenses' => self::module([P::ViewExpenses, P::CreateExpense, P::EditExpense, P::DeleteExpense], [P::DownloadExpenseReceipt]),
                 'inventory' => self::module([P::ViewInventory, P::CreateInventoryItem, P::EditInventoryItem, P::DeleteInventoryItem, P::ExportInventory], [
                     P::RecordInventoryPurchase, P::AdjustInventory, P::ImportInventory,
                 ]),
-                'shifts' => self::module([P::ViewShifts], [P::OpenShift, P::CloseShift, P::PrintShiftReport]),
-                'financial_report' => self::module([P::ViewFinancialReport], [P::PrintFinancialReport]),
+                // A shift is opened (create) and closed (edit); it is never deleted.
+                'shifts' => self::module(['view' => P::ViewShifts, 'create' => P::OpenShift, 'edit' => P::CloseShift, 'export' => P::PrintShiftReport]),
+                // The report is only read; printing it is its export.
+                'financial_report' => self::module(['view' => P::ViewFinancialReport, 'export' => P::PrintFinancialReport]),
             ],
             'master' => [
                 'cities' => self::module([P::ViewCities, P::CreateCity, P::EditCity, P::DeleteCity], [P::ManageCityLinks]),
@@ -158,8 +161,10 @@ final class PermissionMatrix
             $role === Roles::Cashier() && ! $permission->requiresFinance() => 'cashier_finance_only',
             // Observers are read-only by design.
             $role === Roles::Observer() && ! self::isReadOnly($permission) => 'observer_read_only',
-            // Meal admins have no account management (UserResource assigns them no roles).
-            $role === Roles::MealAdmin() && $module === 'users' => 'users_unavailable',
+            // Only city admins and observers look at accounts; center admins are data-entry volunteers.
+            $module === 'users' && in_array($role, [Roles::CenterAdmin(), Roles::MealAdmin()], true) => 'users_unavailable',
+            // Creating, editing and removing accounts stays with the general admin (UserResource::userCan()).
+            $module === 'users' && $permission !== P::ViewUsers => 'users_admin_only',
             // Only daily work is scoped to a meal admin's city; elsewhere they may only read.
             $role === Roles::MealAdmin() && ! in_array($module, self::MEAL_ADMIN_EDITABLE, true) && ! self::isReadOnly($permission) => 'meal_admin_read_only',
             default => null,
@@ -168,9 +173,16 @@ final class PermissionMatrix
         return $reason === null ? null : __('general.user_permissions.matrix.'.$reason);
     }
 
-    /** @param list<P> $columns in COLUMNS order, missing ones trailing */
+    /**
+     * @param  list<P>|array<string, P>  $columns  in COLUMNS order with missing ones trailing,
+     *                                             or keyed by column (view first) to skip some
+     */
     private static function module(array $columns, array $extras = []): array
     {
-        return ['columns' => array_combine(array_slice(self::COLUMNS, 0, count($columns)), $columns), 'extras' => $extras];
+        if (array_is_list($columns)) {
+            $columns = array_combine(array_slice(self::COLUMNS, 0, count($columns)), $columns);
+        }
+
+        return ['columns' => $columns, 'extras' => $extras];
     }
 }

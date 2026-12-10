@@ -5,12 +5,12 @@ use App\Enums\Roles;
 use App\Enums\UserPermission;
 use App\Filament\Pages\FinancialReport;
 use App\Filament\Pages\PointOfSale;
-use App\Filament\Pages\UserPermissions;
 use App\Filament\Resources\CashShiftResource;
 use App\Filament\Resources\ExpenseResource;
 use App\Filament\Resources\ExpenseResource\Pages\CreateExpense;
 use App\Filament\Resources\InventoryItemResource;
 use App\Filament\Resources\InvoiceResource;
+use App\Filament\Resources\UserResource\Pages\ManageUserPermissions;
 use App\Filament\Resources\InvoiceResource\Pages\CreateInvoice;
 use App\Filament\Widgets\Finance\FinanceStatsOverview;
 use App\Filament\Widgets\Finance\RevenueChart;
@@ -48,8 +48,7 @@ it('lets a general administrator grant scoped point of sale access from the perm
     expect(PointOfSale::canAccess())->toBeFalse();
 
     $this->actingAs(userWithRole(Roles::GeneralAdmin));
-    Livewire::test(UserPermissions::class)
-        ->call('selectUser', $manager->getKey())
+    Livewire::test(ManageUserPermissions::class, ['record' => $manager->getKey()])
         ->call('toggle', 'open_point_of_sale')
         ->call('toggle', 'print_invoice')
         ->call('save')
@@ -72,8 +71,7 @@ it('lets a general administrator grant scoped point of sale access from the perm
         ->assertForbidden();
 
     $this->actingAs(userWithRole(Roles::GeneralAdmin));
-    Livewire::test(UserPermissions::class)
-        ->call('selectUser', $manager->getKey())
+    Livewire::test(ManageUserPermissions::class, ['record' => $manager->getKey()])
         ->call('applyPreset', 'inherit')
         ->call('toggle', 'open_point_of_sale')
         ->call('toggle', 'save_unpaid_invoice')

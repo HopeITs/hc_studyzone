@@ -149,6 +149,7 @@ return [
         'edit_by_role' => 'By role',
         'search_name' => 'Search by full name',
         'read_only_role' => 'Permission settings for this role are read-only.',
+        'read_only_viewer' => 'You can view the permissions of this user only. The general admin changes them.',
         'roles_title' => 'Role permissions',
         'roles_help' => 'Applies to everyone with this role. Individual permission choices take precedence.',
         'catalog_title' => 'Additional permissions',
@@ -158,6 +159,8 @@ return [
                 'users' => 'Users',
                 'roles' => 'Roles',
                 'history' => 'History',
+                'details' => 'Details',
+                'permissions' => 'Permissions',
             ],
             'sections' => [
                 'daily' => 'Daily work',
@@ -215,6 +218,7 @@ return [
             'observer_read_only' => 'Observers are view-only and cannot be given edit or delete actions.',
             'meal_admin_read_only' => 'Meal admins can only change students, visits and student qualifications; other sections are view-only.',
             'users_unavailable' => 'Account management is not available for this role.',
+            'users_admin_only' => 'Only the general admin creates, edits or removes accounts.',
             'cashier_finance_only' => 'Cashiers only work in their center\'s finance screens.',
             'extras' => 'More actions (:on of :total)',
             'dependency_hint' => 'Turning on an action also turns on the view it needs; turning off view turns off the whole section.',
@@ -234,6 +238,7 @@ return [
             'unsaved_confirm' => 'You have unsaved changes. Discard them?',
             'history_changed' => 'changed permissions for',
             'history_empty' => 'No permission changes yet.',
+            'history_title' => 'Permission change history',
             'modules' => [
                 'students' => 'Students',
                 'entries' => 'Visits',

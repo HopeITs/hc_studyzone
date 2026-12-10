@@ -2,41 +2,34 @@
 
 declare(strict_types=1);
 
-namespace App\Filament\Pages;
+namespace App\Filament\Concerns;
 
 use App\Enums\Roles;
 use App\Enums\UserPermission;
+use App\Filament\Resources\UserResource;
 use App\Models\RolePermission;
 use App\Models\User;
 use App\Support\PermissionMatrix;
 use Filament\Notifications\Notification;
-use Filament\Pages\Page;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
-use Spatie\Activitylog\Models\Activity;
 
 /**
- * Permissions as a matrix: sections → modules → actions. Every cell shows the
- * effective value; a cell that differs from what the target inherits is an
- * exception, and only exceptions are stored. Turning an action on also turns
- * on what it needs, and turning one off turns off what needs it.
+ * The permissions matrix for one target: a user ($tab 'users') or a role
+ * ($tab 'roles'). Every cell shows the effective value; a cell that differs
+ * from what the target inherits is an exception, and only exceptions are
+ * stored. Turning an action on also turns on what it needs, and turning one
+ * off turns off what needs it.
+ *
+ * Used by the user's permissions tab and the roles tab of the users page.
+ * Only the general admin may change anything (UserResource::canEditPermissions()).
  */
-class UserPermissions extends Page
+trait EditsPermissionMatrix
 {
-    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-shield-check';
-
-    protected string $view = 'filament.pages.user-permissions';
-
-    public const LOG_NAME = 'permissions';
-
     #[Locked]
     public string $tab = 'users';
-
-    public string $search = '';
-
-    public string $roleFilter = 'managers';
 
     #[Locked]
     public ?int $userId = null;
@@ -54,63 +47,8 @@ class UserPermissions extends Page
 
     public string $reason = '';
 
-    public static function canAccess(): bool
-    {
-        $user = auth()->user();
-
-        return $user?->role === Roles::GeneralAdmin() && (bool) $user->is_active;
-    }
-
-    public static function getNavigationLabel(): string
-    {
-        return __('general.user_permissions.title');
-    }
-
-    public function getTitle(): string
-    {
-        return static::getNavigationLabel();
-    }
-
-    public function mount(): void
-    {
-        abort_unless(static::canAccess(), 403);
-    }
-
-    public function setTab(string $tab): void
-    {
-        $this->authorizeAccess();
-        abort_unless(in_array($tab, ['users', 'roles', 'history'], true), 422);
-
-        $this->tab = $tab;
-        $this->userId = null;
-        $this->roleId = null;
-        $this->choices = $this->saved = [];
-        $this->reason = '';
-    }
-
-    public function selectUser(int $id): void
-    {
-        $this->authorizeAccess();
-        $user = User::query()->findOrFail($id);
-
-        $this->tab = 'users';
-        $this->userId = $user->getKey();
-        $this->roleId = null;
-        unset($this->target);
-        $this->load();
-    }
-
-    public function selectRole(int $role): void
-    {
-        $this->authorizeAccess();
-        abort_unless(Roles::tryFrom($role) !== null, 422);
-
-        $this->tab = 'roles';
-        $this->roleId = $role;
-        $this->userId = null;
-        unset($this->target);
-        $this->load();
-    }
+    /** Whether the signed-in user may look at this page's target at all. */
+    abstract protected function mayViewPermissions(): bool;
 
     public function toggle(string $value): void
     {
@@ -166,7 +104,7 @@ class UserPermissions extends Page
 
     public function discard(): void
     {
-        $this->authorizeAccess();
+        $this->authorizePermissionsAccess();
         $this->choices = $this->saved;
         $this->reason = '';
     }
@@ -193,7 +131,7 @@ class UserPermissions extends Page
                 : $this->persistUser($overrides);
 
             if ($changes !== []) {
-                activity(self::LOG_NAME)
+                activity(UserResource::PERMISSIONS_LOG)
                     ->performedOn($subject)
                     ->causedBy(auth()->user())
                     ->withProperties([
@@ -230,7 +168,17 @@ class UserPermissions extends Page
     {
         $role = $this->targetRole();
 
-        return $role !== null && UserPermission::supportsOverrides($role);
+        return $role !== null && UserPermission::supportsOverrides($role) && UserResource::canEditPermissions();
+    }
+
+    /** Why the matrix is read-only, for the notice above it. */
+    public function readOnlyMessage(): string
+    {
+        $role = $this->targetRole();
+
+        return $role !== null && ! UserPermission::supportsOverrides($role)
+            ? __('general.user_permissions.read_only_role')
+            : __('general.user_permissions.read_only_viewer');
     }
 
     /** @return array<string, bool> what the target gets with no exceptions of its own */
@@ -309,41 +257,11 @@ class UserPermissions extends Page
         };
     }
 
-    #[Computed]
-    public function users(): Collection
-    {
-        $search = trim($this->search);
-
-        return User::query()
-            ->with(['city', 'center'])
-            ->when($this->roleFilter === 'managers', fn ($q) => $q->whereIn('role', [Roles::CityAdmin(), Roles::CenterAdmin()]))
-            ->when(is_numeric($this->roleFilter), fn ($q) => $q->where('role', (int) $this->roleFilter))
-            ->when($search !== '', fn ($q) => $q->where(fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%")))
-            ->orderBy('role')->orderBy('name')
-            ->limit(60)
-            ->get();
-    }
-
-    public function userExceptionCount(User $user): int
+    public static function userExceptionCount(User $user): int
     {
         $overrides = $user->permission_overrides ?? [];
 
         return ($overrides['role'] ?? null) === (int) $user->role ? count($overrides['permissions'] ?? []) : 0;
-    }
-
-    /** @return list<array{role: int, users: int, exceptions: int, editable: bool}> */
-    public function roleSummaries(): array
-    {
-        $counts = User::query()->selectRaw('role, count(*) as c')->groupBy('role')->pluck('c', 'role');
-
-        return collect(Roles::cases())
-            ->reject(fn (Roles $role): bool => $role === Roles::Unknown)
-            ->map(fn (Roles $role): array => [
-                'role' => $role->value,
-                'users' => (int) ($counts[$role->value] ?? 0),
-                'exceptions' => count(RolePermission::overridesFor($role->value)),
-                'editable' => UserPermission::supportsOverrides($role->value),
-            ])->values()->all();
     }
 
     /** How many users the open role reaches, and how many keep their own exceptions. */
@@ -351,18 +269,7 @@ class UserPermissions extends Page
     {
         $users = User::query()->where('role', $this->roleId)->get(['id', 'role', 'permission_overrides']);
 
-        return ['users' => $users->count(), 'with_exceptions' => $users->filter(fn (User $u): bool => $this->userExceptionCount($u) > 0)->count()];
-    }
-
-    #[Computed]
-    public function history(): Collection
-    {
-        return Activity::query()
-            ->where('log_name', self::LOG_NAME)
-            ->with('causer')
-            ->latest('id')
-            ->limit(50)
-            ->get();
+        return ['users' => $users->count(), 'with_exceptions' => $users->filter(fn (User $u): bool => static::userExceptionCount($u) > 0)->count()];
     }
 
     /** @return list<array{module: string, actions: list<string>}> what the target can open, as they'd see it */
@@ -397,7 +304,7 @@ class UserPermissions extends Page
 
     // ----- Internals -----------------------------------------------------------
 
-    private function load(): void
+    protected function loadMatrix(): void
     {
         $effective = $this->tab === 'roles' ? $this->inheritedWithRoleOverrides() : $this->effectiveForUser();
         $this->choices = $this->saved = $effective;
@@ -465,14 +372,14 @@ class UserPermissions extends Page
         return $permission;
     }
 
-    private function authorizeAccess(): void
+    protected function authorizePermissionsAccess(): void
     {
-        abort_unless(static::canAccess(), 403);
+        abort_unless($this->mayViewPermissions(), 403);
     }
 
     private function authorizeEdit(): void
     {
-        $this->authorizeAccess();
+        $this->authorizePermissionsAccess();
         abort_unless($this->canEditTarget(), 403);
     }
 }
