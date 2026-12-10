@@ -256,8 +256,12 @@ class FinanceTemplateImporter
             $this->errors[] = "المادة \"{$name}\" مكررة داخل الملف — ادمج السطرين في سطر واحد.";
         }
 
+        // Placeholders created by the old-system sales import are adopted by
+        // this import (see persistInventory), so they are not duplicates.
         $existing = InventoryItem::query()
             ->where('center_id', $centerId)
+            ->where(fn ($query) => $query->whereNull('legacy_key')
+                ->orWhere('legacy_key', 'not like', JavaSalesImporter::ITEM_KEY_PREFIX.'%'))
             ->pluck('name')
             ->map(fn (string $name): string => $this->normalizeName($name))
             ->intersect($names)
@@ -290,11 +294,20 @@ class FinanceTemplateImporter
             $openingStock = $item['opening_stock'];
             unset($item['opening_stock']);
 
-            $model = InventoryItem::create($item + [
-                'center_id' => $centerId,
-                'user_id' => $userId,
-                'is_active' => true,
-            ]);
+            $placeholder = $this->salesPlaceholder($item['name'], $centerId);
+
+            if ($placeholder !== null) {
+                // Item first seen in old-system sales: becomes the real stock
+                // item, keeping its sales history.
+                $placeholder->update($item + ['is_active' => true, 'legacy_key' => null]);
+                $model = $placeholder;
+            } else {
+                $model = InventoryItem::create($item + [
+                    'center_id' => $centerId,
+                    'user_id' => $userId,
+                    'is_active' => true,
+                ]);
+            }
 
             if ($openingStock > 0) {
                 StockMovement::create([
@@ -308,6 +321,15 @@ class FinanceTemplateImporter
                 ]);
             }
         }
+    }
+
+    private function salesPlaceholder(string $name, int $centerId): ?InventoryItem
+    {
+        return InventoryItem::query()
+            ->where('center_id', $centerId)
+            ->where('legacy_key', 'like', JavaSalesImporter::ITEM_KEY_PREFIX.'%')
+            ->get()
+            ->first(fn (InventoryItem $candidate): bool => $this->normalizeName($candidate->name) === $name);
     }
 
     private function parseExpenses(array $rows): array
