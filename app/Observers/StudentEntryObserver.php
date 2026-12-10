@@ -64,9 +64,23 @@ class StudentEntryObserver
             || $visitDate !== $entry->getOriginal('entry_time')?->toDateString();
 
         if ($visitDate && $pricingChanged && Schema::hasColumn('student_entries', 'daily_admission_fee')) {
-            $entry->daily_admission_fee = (int) $entry->entry_type === EntryType::Daily()
-                ? AdmissionPrice::dailyFeeOn((int) $entry->center_id, $visitDate)
+            $type = EntryType::tryFrom((int) $entry->entry_type);
+            $entry->daily_admission_fee = $type?->isDaily()
+                ? AdmissionPrice::dailyFeeOn((int) $entry->center_id, $visitDate, $type)
                 : null;
+
+            // A reduced daily visit is taken only where a reduced price is set.
+            if ($type === EntryType::DailyReduced && $entry->daily_admission_fee === null) {
+                $message = __('general.admission_categories.errors.no_reduced_price', ['date' => $visitDate]);
+
+                Notification::make()->title($message)->danger()->send();
+
+                throw ValidationException::withMessages(['entry_type' => $message]);
+            }
+        }
+
+        if (Schema::hasColumn('student_entries', 'discount_reason_id')) {
+            $this->settleDiscountReason($entry);
         }
 
         // A monthly visit recorded or changed from now on is tracked; whether
@@ -90,6 +104,36 @@ class StudentEntryObserver
         if (! $entry->wasRecentlyCreated) {
             $original = $entry->getOriginal();
             $this->refreshMonthly($original['student_id'] ?? null, $original['center_id'] ?? null, $original['entry_type'] ?? null, $original['entry_time'] ?? null);
+        }
+    }
+
+    /**
+     * A reduced daily entry says why it is reduced: a reason from the list,
+     * or «other» (no reason) with a note. Other entries carry neither.
+     */
+    protected function settleDiscountReason(StudentEntry $entry): void
+    {
+        $entry->discount_note = trim((string) $entry->discount_note) ?: null;
+
+        if ((int) $entry->entry_type !== EntryType::DailyReduced()) {
+            $entry->discount_reason_id = null;
+            $entry->discount_note = null;
+
+            return;
+        }
+
+        if ($entry->discount_reason_id !== null) {
+            $entry->discount_note = null;
+
+            return;
+        }
+
+        if ($entry->discount_note === null) {
+            $message = __('general.discount_reasons.required');
+
+            Notification::make()->title($message)->danger()->send();
+
+            throw ValidationException::withMessages(['discount_reason_id' => $message]);
         }
     }
 

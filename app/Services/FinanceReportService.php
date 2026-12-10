@@ -25,9 +25,11 @@ class FinanceReportService
     /** Admission fees recorded on the entries themselves, not on invoices. */
     public const ADMISSION_DAILY = 'admission_daily';
 
+    public const ADMISSION_DAILY_REDUCED = 'admission_daily_reduced';
+
     public const ADMISSION_MONTHLY = 'admission_monthly';
 
-    public const ADMISSION_CATEGORIES = [self::ADMISSION_DAILY, self::ADMISSION_MONTHLY];
+    public const ADMISSION_CATEGORIES = [self::ADMISSION_DAILY, self::ADMISSION_DAILY_REDUCED, self::ADMISSION_MONTHLY];
 
     /** Bucket for invoice lines whose item/service carries no category. */
     protected const UNCATEGORIZED = 'أخرى';
@@ -561,7 +563,7 @@ class FinanceReportService
             // Only daily fees and charged monthly subscriptions are income;
             // every other type (free, course, hall, …) is counted at zero.
             $total = match ($type) {
-                EntryType::Daily() => (int) $row->daily_fees,
+                EntryType::Daily(), EntryType::DailyReduced() => (int) $row->daily_fees,
                 EntryType::Monthly() => (int) $row->monthly_fees,
                 default => 0,
             };
@@ -572,7 +574,7 @@ class FinanceReportService
                 'name' => trans()->has($nameKey) ? __($nameKey) : (string) $type,
                 'unit' => __('reports.archive.visit'),
                 // One price only when every visit paid the same fee.
-                'price' => $type === EntryType::Daily() && $quantity > 0 && $total % $quantity === 0 ? intdiv($total, $quantity) : ($total === 0 ? 0 : null),
+                'price' => in_array($type, EntryType::dailyValues(), true) && $quantity > 0 && $total % $quantity === 0 ? intdiv($total, $quantity) : ($total === 0 ? 0 : null),
                 'quantity' => $quantity,
                 'total' => $total,
             ];
@@ -659,6 +661,7 @@ class FinanceReportService
 
         if (Schema::hasColumn('student_entries', 'daily_admission_fee')) {
             $kinds[self::ADMISSION_DAILY] = 'daily_admission_fee';
+            $kinds[self::ADMISSION_DAILY_REDUCED] = 'daily_admission_fee';
         }
 
         if (Schema::hasColumn('student_entries', 'monthly_admission_fee')) {
@@ -679,11 +682,15 @@ class FinanceReportService
      */
     protected function admissionQuery(array $filters, string $kind): Builder
     {
-        $prefix = DB::getTablePrefix();
-        $daily = $kind === self::ADMISSION_DAILY;
+        $type = match ($kind) {
+            self::ADMISSION_DAILY => EntryType::Daily,
+            self::ADMISSION_DAILY_REDUCED => EntryType::DailyReduced,
+            default => EntryType::Monthly,
+        };
+        $daily = $type->isDaily();
 
         return DB::table('student_entries')
-            ->where('student_entries.entry_type', $daily ? EntryType::Daily() : EntryType::Monthly())
+            ->where('student_entries.entry_type', $type->value)
             ->whereNotNull($daily ? 'student_entries.daily_admission_fee' : 'student_entries.monthly_admission_fee')
             ->when(! $daily, fn (Builder $q) => $q->where('student_entries.monthly_status', MonthlySubscription::CHARGED))
             ->when($filters['from'] !== null, fn (Builder $q) => $q->where('student_entries.entry_time', '>=', $filters['from'].' 00:00:00'))

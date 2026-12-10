@@ -17,6 +17,8 @@ enum EntryType: int
     case Hall = 4;
     case Event = 5;
     case FGD = 6;
+    // A daily visit at the reduced daily price, picked by the staff at entry.
+    case DailyReduced = 7;
 
     // Return the default case
     public static function default(): self
@@ -24,6 +26,15 @@ enum EntryType: int
         return self::Daily;
     }
 
-    // Return an array of all case values
+    /** Daily visits pay the price of their own category on the visit day. */
+    public function isDaily(): bool
+    {
+        return $this === self::Daily || $this === self::DailyReduced;
+    }
 
+    /** @return list<int> */
+    public static function dailyValues(): array
+    {
+        return [self::Daily->value, self::DailyReduced->value];
+    }
 }

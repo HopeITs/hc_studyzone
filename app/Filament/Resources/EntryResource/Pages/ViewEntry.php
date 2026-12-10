@@ -73,6 +73,11 @@ class ViewEntry extends ViewRecord
                             ->default(now())
                             ->required()
                             ->columnSpan(1),
+
+                        TextInput::make('discount_reason_label')
+                            ->label(__('general.discount_reasons.field'))
+                            ->visible(fn (): bool => $this->getRecord()->discountReasonLabel() !== null)
+                            ->columnSpan(1),
                     ])
                     ->columns(3),
 
@@ -158,6 +163,7 @@ class ViewEntry extends ViewRecord
             'center_id' => $entry->center_id,
             'entry_type' => $entry->entry_type,
             'entry_time' => $entry->entry_time,
+            'discount_reason_label' => $entry->discountReasonLabel(),
             'services' => $regularServices,
             'day_services' => $dayServiceIds,
         ]);

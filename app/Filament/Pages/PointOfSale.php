@@ -330,12 +330,14 @@ class PointOfSale extends Page
                 'rule' => PosCatalog::RULE_STUDENT,
                 'unit_price' => match ($type) {
                     EntryType::Free => 0,
-                    EntryType::Daily, EntryType::Monthly => AdmissionPrice::amountOn($centerId, $type, $today),
+                    EntryType::Daily, EntryType::DailyReduced, EntryType::Monthly => AdmissionPrice::amountOn($centerId, $type, $today),
                     default => null,
                 },
                 'stock' => null,
                 'threshold' => null,
             ])
+            // The reduced daily entry is offered only where it has a price today.
+            ->reject(fn (array $card) => $card['id'] === EntryType::DailyReduced->value && $card['unit_price'] === null)
             ->when($term !== '', fn (Collection $cards) => $cards
                 ->filter(fn (array $card) => str_contains(mb_strtolower($card['name']), $term)))
             ->values();

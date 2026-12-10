@@ -31,6 +31,7 @@ class EntryTypeChart extends ChartWidget
         $types = [
             EntryType::Free(),
             EntryType::Daily(),
+            EntryType::DailyReduced(),
             EntryType::Monthly(),
             EntryType::Course(),
             EntryType::Hall(),
@@ -45,6 +46,7 @@ class EntryTypeChart extends ChartWidget
         $colors = [
             'rgba(54, 162, 235, 0.7)',   // Blue
             'rgba(255, 99, 132, 0.7)',   // Red
+            'rgba(255, 159, 180, 0.7)',  // Light red (reduced daily)
             'rgba(255, 206, 86, 0.7)',   // Yellow
             'rgba(75, 192, 192, 0.7)',   // Green
             'rgba(153, 102, 255, 0.7)',  // Purple

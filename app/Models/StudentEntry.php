@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\EntryType;
 use App\Enums\InvoiceStatus;
 use App\Traits\ActivityLog;
 use Illuminate\Database\Eloquent\Concerns\HasVersion4Uuids as HasUuids;
@@ -33,6 +34,22 @@ class StudentEntry extends Model
     public function center(): BelongsTo
     {
         return $this->belongsTo(Center::class);
+    }
+
+    public function discountReason(): BelongsTo
+    {
+        return $this->belongsTo(DiscountReason::class);
+    }
+
+    /** Why a reduced daily entry is reduced: its reason, or «other: note». */
+    public function discountReasonLabel(): ?string
+    {
+        if ((int) $this->entry_type !== EntryType::DailyReduced()) {
+            return null;
+        }
+
+        return $this->discountReason?->name
+            ?? __('general.discount_reasons.other_with_note', ['note' => (string) $this->discount_note]);
     }
 
     protected static function booted(): void

@@ -56,6 +56,9 @@ class EntryExporter extends Exporter
             ExportColumn::make('entry_type')
                 ->formatStateUsing(fn(string $state): string => __("general.entry-types.{$state}")
                 ),
+            ExportColumn::make('discount_reason')
+                ->label(__('general.discount_reasons.field'))
+                ->state(fn (Model $record): ?string => $record->discountReasonLabel()),
             ExportColumn::make('educations')
                 ->label('Education')
                 ->formatStateUsing(function ($record) {

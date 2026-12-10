@@ -44,6 +44,8 @@ return [
     'admission' => [
         'admission_daily' => 'Daily admission fees',
         'admission_daily_description' => 'Daily entries: ',
+        'admission_daily_reduced' => 'Reduced daily admission fees',
+        'admission_daily_reduced_description' => 'Reduced daily entries: ',
         'admission_monthly' => 'Monthly subscriptions',
         'admission_monthly_description' => 'Paid monthly subscriptions: ',
         'registered_subscriptions_description' => 'Monthly subscriptions registered for students: ',

@@ -16,8 +16,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Price history of the admission categories (daily entry, monthly
- * subscription). Rows of one category and one scope never overlap:
+ * Price history of the admission categories (daily entry, reduced daily
+ * entry, monthly subscription). Rows of one category and one scope never overlap:
  * center_id NULL is the default price for every center, a center_id row
  * overrides the default in that center for its own period.
  */
@@ -26,7 +26,7 @@ class AdmissionPrice extends Model
     use ActivityLog;
 
     /** Admission categories that carry a price. */
-    public const TYPES = [EntryType::Daily, EntryType::Monthly];
+    public const TYPES = [EntryType::Daily, EntryType::DailyReduced, EntryType::Monthly];
 
     protected $fillable = ['center_id', 'entry_type', 'amount', 'starts_on', 'ends_on'];
 
@@ -103,9 +103,29 @@ class AdmissionPrice extends Model
         return $centerIds->map(fn ($id): int => (int) $id)->unique()->values()->all();
     }
 
-    public static function dailyFeeOn(int $centerId, string $date): ?int
+    /**
+     * The entry types offered in the entry forms: the reduced daily entry
+     * only in a center that has a reduced daily price on that day (or when
+     * the entry already has it).
+     *
+     * @return array<int, string>
+     */
+    public static function entryTypeOptions(mixed $centerId, mixed $date, mixed $current = null): array
     {
-        return static::amountOn($centerId, EntryType::Daily, $date);
+        $options = __('general.entry-types');
+        $reduced = EntryType::DailyReduced->value;
+        $day = $date ? Carbon::parse($date)->toDateString() : today()->toDateString();
+
+        $offered = (int) $current === $reduced
+            || ($centerId && static::amountOn((int) $centerId, EntryType::DailyReduced, $day) !== null);
+
+        return $offered ? $options : array_diff_key($options, [$reduced => true]);
+    }
+
+    /** The fee a daily visit (regular or reduced) pays in a center on a day. */
+    public static function dailyFeeOn(int $centerId, string $date, EntryType $type = EntryType::Daily): ?int
+    {
+        return static::amountOn($centerId, $type, $date);
     }
 
     /**
@@ -183,11 +203,7 @@ class AdmissionPrice extends Model
                 'ends_on' => $end,
             ]);
 
-            if ($type === EntryType::Daily) {
-                static::recalculateDailyFees($centerId, $start, $end);
-            } else {
-                MonthlySubscription::recalculateFees($centerId, $start, $end);
-            }
+            static::recalculate($type, $centerId, $start, $end);
 
             return $price;
         }, 3);
@@ -317,16 +333,17 @@ class AdmissionPrice extends Model
 
     protected static function recalculate(EntryType $type, ?int $centerId, string $from, ?string $to): void
     {
-        $type === EntryType::Daily
-            ? static::recalculateDailyFees($centerId, $from, $to)
+        $type->isDaily()
+            ? static::recalculateDailyFees($centerId, $from, $to, $type)
             : MonthlySubscription::recalculateFees($centerId, $from, $to);
     }
 
     /**
-     * Re-read the daily fee of the daily entries recorded between two days,
-     * in one center or (for a default price) in every center.
+     * Re-read the daily fee of the daily entries of one category (regular
+     * or reduced) recorded between two days, in one center or (for a
+     * default price) in every center.
      */
-    public static function recalculateDailyFees(?int $centerId, string $from, ?string $to): void
+    public static function recalculateDailyFees(?int $centerId, string $from, ?string $to, EntryType $type = EntryType::Daily): void
     {
         $to = min($to ?? today()->toDateString(), today()->toDateString());
 
@@ -335,7 +352,7 @@ class AdmissionPrice extends Model
         }
 
         $groups = DB::table('student_entries')
-            ->where('entry_type', EntryType::Daily())
+            ->where('entry_type', $type->value)
             ->when($centerId !== null, fn ($query) => $query->where('center_id', $centerId))
             ->whereDate('entry_time', '>=', $from)
             ->whereDate('entry_time', '<=', $to)
@@ -345,10 +362,10 @@ class AdmissionPrice extends Model
 
         foreach ($groups as $group) {
             DB::table('student_entries')
-                ->where('entry_type', EntryType::Daily())
+                ->where('entry_type', $type->value)
                 ->where('center_id', $group->center_id)
                 ->whereDate('entry_time', $group->day)
-                ->update(['daily_admission_fee' => static::dailyFeeOn((int) $group->center_id, (string) $group->day)]);
+                ->update(['daily_admission_fee' => static::dailyFeeOn((int) $group->center_id, (string) $group->day, $type)]);
         }
     }
 

@@ -8,9 +8,11 @@ use Carbon\Carbon;
 use App\Enums\EntryPurpose;
 use Illuminate\Database\Eloquent\Model;
 use App\Services\EntryInvoiceService;
+use App\Support\DiscountReasonField;
 use Filament\Actions\DeleteAction;
 use App\Enums\Roles;
 use App\Filament\Resources\EntryResource;
+use App\Models\AdmissionPrice;
 use App\Models\Center;
 use App\Models\EntryService;
 use App\Models\Service;
@@ -90,7 +92,11 @@ class EditEntry extends EditRecord
                         Select::make('entry_type')
                             ->label(__('general.labels.entry_type'))
                             ->default(1)
-                            ->options(__('general.entry-types'))
+                            ->options(fn (callable $get): array => AdmissionPrice::entryTypeOptions(
+                                $get('center_id') ?? auth()->user()->center_id,
+                                $get('entry_time'),
+                                $this->getRecord()->getOriginal('entry_type'),
+                            ))
                             ->live()
                             ->afterStateUpdated(function ($state, callable $set, callable $get) {
                                 if (! in_array((int) $get('purpose'), EntryPurpose::forEntryType((int) $state), true)) {
@@ -128,6 +134,8 @@ class EditEntry extends EditRecord
                             ->inline()
                             ->required()
                             ->columnSpanFull(),
+
+                        ...DiscountReasonField::components($this->getRecord()),
                     ])
                     ->columns(3),
 
@@ -143,6 +151,11 @@ class EditEntry extends EditRecord
                             ->live()->columnSpanFull(),
 
             ]);
+    }
+
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        return [...$data, ...DiscountReasonField::fill($this->getRecord())];
     }
 
     // التعامل مع عملية الحفظ في قاعدة البيانات
@@ -167,6 +180,7 @@ class EditEntry extends EditRecord
                 'entry_type' => $data['entry_type'],
                 'purpose' => $data['purpose'],
                 'entry_time' => $data['entry_time'],
+                ...DiscountReasonField::attributes($data),
             ]);
 
             app(EntryInvoiceService::class)->sync($record);
