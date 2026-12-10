@@ -9,8 +9,10 @@ use App\Services\FinanceTemplateImporter;
 use App\Services\JavaSalesExporter;
 use App\Services\JavaSalesImporter;
 use App\Support\JavaSalesSheet;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use PhpOffice\PhpSpreadsheet\Shared\Date;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
@@ -205,5 +207,98 @@ it('exports Java sales per invoice and item in the new currency, without entry f
     expect($rows)->toBe([[9, '2026-12-09 07:30', 'مشروبات ساخنة', 'شاي', 3, 30.0, 90.0]])
         ->and($exporter->stats['excluded_lines'])->toBe(1)
         ->and($exporter->stats['excluded_total'])->toBe(100.0)
-        ->and($exporter->rows($db, includeEntries: true))->toHaveCount(2);
+        ->and($exporter->rows($db, excludedSections: []))->toHaveCount(2);
+});
+
+/**
+ * A raw Java export (one sheet per table): one invoice per day from
+ * 2026-06-01, each with a tea line and an entry-fee line. Tea costs 4000 old
+ * pounds until the day before $switchDay, then 40 new pounds.
+ */
+function javaRawWorkbook(int $days, ?string $switchDay = null): string
+{
+    $spreadsheet = new Spreadsheet;
+    $items = $spreadsheet->getActiveSheet()->setTitle('TBL_Item');
+    $items->fromArray([
+        ['item_id', 'item_name', 'item_parent_id'],
+        [2, 'مشروبات ساخنة', -1],
+        [7, 'دخولية', -1],
+        [17, 'شاي', 2],
+        [67, 'يومي', 7],
+    ]);
+
+    $invoices = [['mov_id', 'mov_date_open']];
+    $lines = [['lin_mov_header_id', 'lin_item_id', 'lin_date', 'lin_quantity', 'lin_total_amount']];
+
+    for ($day = 0; $day < $days; $day++) {
+        $date = now()->setDate(2026, 6, 1)->startOfDay()->addDays($day)->setTime(8, 0);
+        $serial = Date::PHPToExcel($date);
+        $isNew = $switchDay !== null && $date->toDateString() >= $switchDay;
+
+        $invoices[] = [$day + 1, $serial];
+        $lines[] = [$day + 1, 17, $serial, 2, $isNew ? 80 : 8000];
+        $lines[] = [$day + 1, 67, $serial, 1, $isNew ? 100 : 10000];
+    }
+
+    $spreadsheet->createSheet()->setTitle('TBL_Mouvment')->fromArray($invoices);
+    $spreadsheet->createSheet()->setTitle('TBL_MouvmentLineHistory')->fromArray($lines);
+
+    $path = tempnam(sys_get_temp_dir(), 'java-raw').'.xlsx';
+    (new Xlsx($spreadsheet))->save($path);
+
+    return $path;
+}
+
+it('imports the raw Java export directly, leaving out entry fees', function () {
+    $center = testCenter();
+    $importer = app(JavaSalesImporter::class);
+
+    $result = $importer->import(javaRawWorkbook(3), $center->id, null);
+
+    expect($importer->errors)->toBe([])
+        ->and($result['invoices_created'])->toBe(3)
+        ->and($result['excluded_lines'])->toBe(3)
+        ->and($result['excluded_total'])->toBe(300)
+        ->and(Invoice::where('legacy_key', 'java:1')->firstOrFail()->total)->toBe(80)
+        ->and(InventoryItem::where('name', 'يومي')->exists())->toBeFalse();
+});
+
+it('imports entry fees too when no section is excluded', function () {
+    $center = testCenter();
+
+    app(JavaSalesImporter::class)->import(javaRawWorkbook(3), $center->id, null, excludedSections: []);
+
+    expect(Invoice::where('legacy_key', 'java:1')->firstOrFail()->total)->toBe(180);
+});
+
+it('refuses a raw export that switched to the new pound when no date is given', function () {
+    $center = testCenter();
+    $importer = app(JavaSalesImporter::class);
+
+    $importer->import(javaRawWorkbook(30, switchDay: '2026-06-16'), $center->id, null);
+
+    expect($importer->errors)->toHaveCount(1)
+        ->and($importer->errors[0])->toContain('2026-06-16')
+        ->and(Invoice::count())->toBe(0);
+});
+
+it('converts only the amounts before the new pound start date', function () {
+    $center = testCenter();
+    $importer = app(JavaSalesImporter::class);
+
+    $importer->import(javaRawWorkbook(30, switchDay: '2026-06-16'), $center->id, null, newCurrencyFrom: Carbon::parse('2026-06-16'));
+
+    expect($importer->errors)->toBe([])
+        ->and(Invoice::where('legacy_key', 'java:15')->firstOrFail()->total)->toBe(80)  // 2026-06-15: 8000 old
+        ->and(Invoice::where('legacy_key', 'java:16')->firstOrFail()->total)->toBe(80); // 2026-06-16: 80 new
+});
+
+it('refuses a new pound start date that does not match the file', function () {
+    $center = testCenter();
+    $importer = app(JavaSalesImporter::class);
+
+    $importer->import(javaRawWorkbook(30), $center->id, null, newCurrencyFrom: Carbon::parse('2026-06-16'));
+
+    expect($importer->errors)->toHaveCount(1)
+        ->and(Invoice::count())->toBe(0);
 });

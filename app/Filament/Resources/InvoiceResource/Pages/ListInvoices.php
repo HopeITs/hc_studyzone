@@ -5,13 +5,17 @@ namespace App\Filament\Resources\InvoiceResource\Pages;
 use App\Enums\Roles;
 use App\Filament\Resources\InvoiceResource;
 use App\Models\Center;
+use App\Services\JavaSalesExporter;
 use App\Services\JavaSalesImporter;
 use App\Support\JavaSalesSheet;
+use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\CreateAction;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TagsInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
 use Illuminate\Support\Facades\Auth;
@@ -70,8 +74,19 @@ class ListInvoices extends ListRecords
                     ->visibility('private')
                     ->directory('legacy-sales-imports')
                     ->acceptedFileTypes(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
-                    ->maxSize(10240)
+                    ->maxSize(51200)
                     ->required(),
+
+                DatePicker::make('new_currency_from')
+                    ->label(__('invoices.legacy_import.new_currency_from'))
+                    ->helperText(__('invoices.legacy_import.new_currency_from_help'))
+                    ->native(false)
+                    ->displayFormat('Y-m-d'),
+
+                TagsInput::make('excluded_sections')
+                    ->label(__('invoices.legacy_import.excluded_sections'))
+                    ->helperText(__('invoices.legacy_import.excluded_sections_help'))
+                    ->default(JavaSalesExporter::ENTRY_SECTIONS),
             ])
             ->action(function (array $data, JavaSalesImporter $importer): void {
                 $user = Auth::user();
@@ -90,7 +105,15 @@ class ListInvoices extends ListRecords
                 $path = Storage::disk('local')->path($data['file']);
 
                 try {
-                    $result = $importer->import($path, (int) $data['center_id'], $user->id);
+                    $result = $importer->import(
+                        $path,
+                        (int) $data['center_id'],
+                        $user->id,
+                        excludedSections: array_values((array) ($data['excluded_sections'] ?? [])),
+                        newCurrencyFrom: filled($data['new_currency_from'] ?? null)
+                            ? Carbon::parse($data['new_currency_from'])->startOfDay()
+                            : null,
+                    );
                 } catch (\Throwable $e) {
                     report($e);
                     $this->notifyFailure([__('invoices.legacy_import.unreadable')]);
@@ -125,7 +148,10 @@ class ListInvoices extends ListRecords
                         'lines' => Number::format($result['lines']),
                         'total' => Number::format($result['total']),
                         'items' => $result['items_created'],
-                    ]))
+                    ]).($result['excluded_lines'] > 0 ? ' — '.__('invoices.legacy_import.excluded_body', [
+                        'lines' => Number::format($result['excluded_lines']),
+                        'total' => Number::format($result['excluded_total']),
+                    ]) : ''))
                     ->persistent()
                     ->send();
             });

@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Services\JavaSalesExporter;
 use App\Support\JavaSalesSheet;
+use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
@@ -25,7 +26,9 @@ class ExportJavaSales extends Command
         {database : اسم قاعدة البيانات في SQL Server (أحرف لاتينية وأرقام و _)، مثال: legacy_damascus}
         {--mdf= : مسار ملف .mdf لإلحاقه أولاً (يُنسخ ولا يُعدَّل الأصل)}
         {--output= : مسار ملف Excel الناتج}
-        {--include-entries : تضمين مبيعات الدخولية (مسجلة أصلاً في الداشبورد كدخوليات)}';
+        {--new-currency-from= : أول يوم صارت فيه أسعار برنامج الجافا بالليرة الجديدة YYYY-MM-DD (بدونه: كل المبالغ قديمة وتُقسم على 100)}
+        {--exclude=* : قسم لا يُصدَّر (يتكرر). الافتراضي: دخولية و entries}
+        {--include-entries : تصدير كل الأقسام بما فيها الدخوليات}';
 
     protected $description = 'تحويل مبيعات نظام الجافا (SQL Server) إلى ملف Excel جاهز للرفع من صفحة الفواتير';
 
@@ -45,7 +48,7 @@ class ExportJavaSales extends Command
             }
 
             $legacy = $this->connect($database);
-            $rows = $exporter->rows($legacy, (bool) $this->option('include-entries'));
+            $rows = $exporter->rows($legacy, $this->excludedSections(), $this->newCurrencyFrom());
         } catch (\PDOException|\RuntimeException $e) {
             $this->error('تعذّر قراءة قاعدة بيانات الجافا: '.$e->getMessage());
 
@@ -59,6 +62,14 @@ class ExportJavaSales extends Command
             mkdir(dirname($output), 0775, true);
         }
 
+        if ($exporter->currencyProblem !== null) {
+            $this->error($exporter->currencyProblem.($exporter->detectedSwitch !== null
+                ? " (الخيار: --new-currency-from={$exporter->detectedSwitch})"
+                : ''));
+
+            return self::FAILURE;
+        }
+
         JavaSalesSheet::write($output, $rows);
 
         $stats = $exporter->stats;
@@ -69,14 +80,34 @@ class ExportJavaSales extends Command
             ['أسطر الملف', $stats['rows']],
             ['أسطر البيع الأصلية', $stats['lines']],
             ['إجمالي المبيعات (ليرة جديدة)', Number::format($stats['total'])],
-            ['مستبعد: الدخولية (أسطر)', $stats['excluded_lines']],
-            ['مستبعد: الدخولية (ليرة جديدة)', Number::format($stats['excluded_total'])],
+            ['أقسام مستبعدة', implode('، ', $this->excludedSections()) ?: '-'],
+            ['مستبعد (أسطر)', $stats['excluded_lines']],
+            ['مستبعد (ليرة جديدة)', Number::format($stats['excluded_total'])],
         ]);
 
         $this->info("تم إنشاء الملف: {$output}");
         $this->line('الخطوة التالية: من الداشبورد ← الفواتير ← استيراد ← مبيعات النظام القديم، واختر المركز.');
 
         return self::SUCCESS;
+    }
+
+    /** @return list<string> */
+    private function excludedSections(): array
+    {
+        if ($this->option('include-entries')) {
+            return [];
+        }
+
+        $sections = array_values(array_filter((array) $this->option('exclude')));
+
+        return $sections !== [] ? $sections : JavaSalesExporter::ENTRY_SECTIONS;
+    }
+
+    private function newCurrencyFrom(): ?Carbon
+    {
+        $date = $this->option('new-currency-from');
+
+        return $date !== null ? Carbon::parse((string) $date)->startOfDay() : null;
     }
 
     private function connect(string $database): ConnectionInterface

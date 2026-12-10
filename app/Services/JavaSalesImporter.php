@@ -9,15 +9,19 @@ use App\Models\InventoryItem;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Support\JavaSalesSheet;
+use App\Support\XlsxStreamReader;
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
-use PhpOffice\PhpSpreadsheet\IOFactory;
-use PhpOffice\PhpSpreadsheet\RichText\RichText;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 
 /**
- * Imports the "old system sales" Excel file (see JavaSalesSheet, produced by
- * finance:java-sales-export) into one center's invoices.
+ * Imports old Java POS sales into one center's invoices, from either:
+ * - the raw Excel export of the Java database (one sheet per table, as
+ *   converted at the centers): converted here with JavaSalesExporter, which
+ *   leaves out the entry-fee sections and applies the currency switch date;
+ * - or the converted sales sheet (JavaSalesSheet, from
+ *   finance:java-sales-export), already in the new currency.
  *
  * - Rows sharing an old invoice number become one Paid invoice dated on the
  *   old invoice's date, with no shift and no stock movements: history, like
@@ -49,15 +53,32 @@ class JavaSalesImporter
     /**
      * @return array{type: string, invoices_created: int, invoices_replaced: int, invoices_skipped: int, lines: int, total: int, items_created: int, first: ?string, last: ?string}
      */
-    public function import(string $path, int $centerId, ?int $userId, bool $dryRun = false): array
-    {
+    public function import(
+        string $path,
+        int $centerId,
+        ?int $userId,
+        bool $dryRun = false,
+        array $excludedSections = JavaSalesExporter::ENTRY_SECTIONS,
+        ?CarbonInterface $newCurrencyFrom = null,
+    ): array {
         $this->errors = [];
         $stats = [
             'type' => 'java_sales', 'invoices_created' => 0, 'invoices_replaced' => 0, 'invoices_skipped' => 0,
             'lines' => 0, 'total' => 0, 'items_created' => 0, 'first' => null, 'last' => null,
+            'excluded_lines' => 0, 'excluded_total' => 0,
         ];
 
-        $rows = $this->readRows($path);
+        $workbook = new XlsxStreamReader($path);
+
+        if (JavaSalesExporter::isRawWorkbook($workbook)) {
+            $rows = $this->rawRows($workbook, $excludedSections, $newCurrencyFrom, $stats);
+
+            if ($this->errors !== []) {
+                return $stats;
+            }
+        } else {
+            $rows = $this->sheetRows($workbook);
+        }
 
         if ($rows === null) {
             return ['type' => 'other'] + $stats;
@@ -94,32 +115,54 @@ class JavaSalesImporter
         return $stats;
     }
 
-    /** @return list<array{row: int, cells: list<mixed>}>|null null when the file is not this template */
-    private function readRows(string $path): ?array
+    /**
+     * The raw export of the Java database (one sheet per table), converted
+     * here exactly like finance:java-sales-export does.
+     *
+     * @param  list<string>  $excludedSections
+     * @param  array<string, mixed>  $stats
+     * @return list<array{row: int, cells: list<mixed>}>
+     */
+    private function rawRows(XlsxStreamReader $workbook, array $excludedSections, ?CarbonInterface $newCurrencyFrom, array &$stats): array
     {
-        $reader = IOFactory::createReaderForFile($path);
-        $reader->setReadDataOnly(true);
-        $sheet = $reader->load($path)->getActiveSheet();
+        $exporter = new JavaSalesExporter;
+        $rows = $exporter->rowsFromWorkbook($workbook, $excludedSections, $newCurrencyFrom);
 
-        $columns = count(JavaSalesSheet::HEADERS);
-        $headers = [];
-
-        for ($col = 1; $col <= $columns; $col++) {
-            $headers[] = trim((string) $this->plain($sheet->getCell([$col, 2])->getValue()));
+        if ($exporter->currencyProblem !== null) {
+            $this->errors[] = $exporter->currencyProblem;
         }
 
-        if ($headers !== JavaSalesSheet::HEADERS) {
+        $stats['excluded_lines'] = $exporter->stats['excluded_lines'];
+        $stats['excluded_total'] = (int) round($exporter->stats['excluded_total']);
+
+        // No Excel row to point at: number the generated rows instead.
+        return array_map(
+            fn (array $cells, int $index): array => ['row' => $index + 1, 'cells' => $cells],
+            $rows,
+            array_keys($rows),
+        );
+    }
+
+    /**
+     * The converted sales sheet (JavaSalesSheet layout, headers on row 2).
+     *
+     * @return list<array{row: int, cells: list<mixed>}>|null null when the file is not this template
+     */
+    private function sheetRows(XlsxStreamReader $workbook): ?array
+    {
+        $sheet = $workbook->firstSheet();
+
+        if ($sheet === null || array_slice($workbook->headers($sheet, 2), 0, count(JavaSalesSheet::HEADERS)) !== JavaSalesSheet::HEADERS) {
             return null;
         }
 
         $rows = [];
 
-        foreach ($sheet->rangeToArray('A3:G'.max(3, $sheet->getHighestDataRow()), null, false, false, false) as $index => $cells) {
-            $cells = array_map(function (mixed $value): mixed {
-                $value = $this->plain($value);
-
-                return is_string($value) && trim($value) === '' ? null : (is_string($value) ? trim($value) : $value);
-            }, $cells);
+        foreach ($workbook->rows($sheet, 2) as $rowNumber => $values) {
+            $cells = array_map(
+                fn (mixed $value): mixed => is_string($value) ? (trim($value) === '' ? null : trim($value)) : $value,
+                array_values(array_slice($values, 0, count(JavaSalesSheet::HEADERS)))
+            );
 
             if (array_filter($cells, fn ($value) => $value !== null) === []) {
                 continue;
@@ -129,7 +172,7 @@ class JavaSalesImporter
                 continue;
             }
 
-            $rows[] = ['row' => $index + 3, 'cells' => $cells];
+            $rows[] = ['row' => $rowNumber, 'cells' => $cells];
         }
 
         return $rows;
@@ -388,11 +431,6 @@ class JavaSalesImporter
             : "سطر {$row}: {$field} يجب أن يكون رقماً (وجدت \"{$value}\").";
 
         return null;
-    }
-
-    private function plain(mixed $value): mixed
-    {
-        return $value instanceof RichText ? $value->getPlainText() : $value;
     }
 
     private function normalizeName(string $name): string
