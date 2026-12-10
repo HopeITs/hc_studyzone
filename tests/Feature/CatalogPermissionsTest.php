@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 use App\Enums\Roles;
 use App\Enums\UserPermission;
-use App\Filament\Pages\UserPermissions;
 use App\Filament\Resources\CityResource;
 use App\Filament\Resources\ExpenseResource;
 use App\Filament\Resources\LockedMonthResource\Pages\ListLockedMonths;
 use App\Filament\Resources\UserResource;
+use App\Filament\Resources\UserResource\Pages\ManageRolePermissions;
+use App\Filament\Resources\UserResource\Pages\ManageUserPermissions;
 use App\Models\City;
 use App\Models\Expense;
 use App\Models\Street;
@@ -65,8 +66,7 @@ it('saves catalog choices from the permissions page and enforces them', function
 
     $this->actingAs(User::factory()->create(['role' => Roles::GeneralAdmin()]));
 
-    Livewire::test(UserPermissions::class)
-        ->call('selectUser', $manager->getKey())
+    Livewire::test(ManageUserPermissions::class, ['record' => $manager->getKey()])
         ->call('toggle', 'edit_city')
         ->call('save')
         ->assertHasNoErrors();
@@ -94,7 +94,7 @@ it('denies a catalog action without its view permission', function (): void {
         ->and(CityResource::canEdit(City::find($manager->city_id)))->toBeFalse();
 });
 
-it('never lets a granted manager create or promote an admin', function (): void {
+it('never lets a granted manager create, change or promote an account', function (): void {
     $city = catalogCity();
     $manager = grant(User::factory()->create(['role' => Roles::CityAdmin(), 'city_id' => $city->id]), [
         'view_users' => true, 'create_user' => true, 'edit_user' => true, 'change_user_role' => true,
@@ -110,7 +110,10 @@ it('never lets a granted manager create or promote an admin', function (): void 
         ->and(UserResource::canEdit($peer))->toBeFalse()
         ->and(UserResource::canEdit($manager))->toBeFalse()
         ->and(UserResource::canEdit($elsewhere))->toBeFalse()
-        ->and(UserResource::canEdit($cashier))->toBeTrue();
+        ->and(UserResource::canView($cashier))->toBeTrue()
+        // Only the general admin changes accounts, whatever was granted earlier.
+        ->and(UserResource::canEdit($cashier))->toBeFalse()
+        ->and(UserResource::canCreate())->toBeFalse();
 
     expect(fn () => UserResource::enforceScope(['role' => Roles::GeneralAdmin()], editing: false))
         ->toThrow(ValidationException::class);
@@ -123,12 +126,12 @@ it('offers financial actions to city and center admins', function (): void {
     $this->actingAs(User::factory()->create(['role' => Roles::GeneralAdmin()]));
     $centerManager = User::factory()->create(['role' => Roles::CenterAdmin()]);
 
-    $page = Livewire::test(UserPermissions::class)->call('selectUser', $centerManager->getKey());
+    $page = Livewire::test(ManageUserPermissions::class, ['record' => $centerManager->getKey()]);
     expect($page->instance()->isAvailable(UserPermission::ViewExpenses))->toBeTrue()
         ->and($page->get('choices.open_point_of_sale'))->toBeTrue()
         ->and($page->get('choices.view_expenses'))->toBeFalse();
 
-    $page->call('selectRole', Roles::Observer());
+    $page = Livewire::test(ManageRolePermissions::class)->call('selectRole', Roles::Observer());
     expect($page->instance()->isAvailable(UserPermission::ViewExpenses))->toBeFalse();
 });
 
@@ -170,7 +173,7 @@ it('requires the QR download permission', function (): void {
 it('renders every permission-gated page for the right roles', function (): void {
     $center = testCenter();
     $pages = [
-        'pages.reports', 'pages.financial-report', 'pages.user-permissions',
+        'pages.reports', 'pages.financial-report', 'resources.users.roles', 'resources.users.history',
         'resources.activitylogs.index', 'resources.cash-shifts.index', 'resources.centers.index',
         'resources.cities.index', 'resources.education.index', 'resources.entry-audit.index',
         'resources.expenses.index', 'resources.expenses.create', 'resources.inventory-items.index',
@@ -188,16 +191,22 @@ it('renders every permission-gated page for the right roles', function (): void 
     $manager = User::factory()->create(['role' => Roles::CityAdmin(), 'city_id' => $center->city_id]);
     grant($manager, collect(UserPermission::catalogGroups())->flatten()->mapWithKeys(fn (UserPermission $p) => [$p->value => true])->all());
     $this->actingAs($manager->fresh());
-    foreach (array_diff($pages, ['pages.user-permissions']) as $page) {
+    // Account changes and permission settings stay with the general admin.
+    $adminOnly = ['resources.users.roles', 'resources.users.history', 'resources.users.create'];
+    foreach (array_diff($pages, $adminOnly) as $page) {
         $this->get(route("filament.admin.{$page}"))->assertOk();
     }
-
-    // Without overrides the same manager keeps the old, narrower access.
-    $plain = User::factory()->create(['role' => Roles::CityAdmin(), 'city_id' => $center->city_id]);
-    $this->actingAs($plain);
-    foreach (['resources.cities.index', 'resources.users.index', 'resources.month-locks.index', 'resources.activitylogs.index'] as $page) {
+    foreach ($adminOnly as $page) {
         $this->get(route("filament.admin.{$page}"))->assertForbidden();
     }
+
+    // Without overrides the same manager keeps the old, narrower access, but sees their city's accounts.
+    $plain = User::factory()->create(['role' => Roles::CityAdmin(), 'city_id' => $center->city_id]);
+    $this->actingAs($plain);
+    foreach (['resources.cities.index', 'resources.month-locks.index', 'resources.activitylogs.index'] as $page) {
+        $this->get(route("filament.admin.{$page}"))->assertForbidden();
+    }
+    $this->get(route('filament.admin.resources.users.index'))->assertOk();
 });
 
 it('logs only the changed user fields and never the password', function (): void {

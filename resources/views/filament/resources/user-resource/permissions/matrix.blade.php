@@ -80,7 +80,7 @@
     @unless ($editable)
         <div class="flex items-center gap-2 rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-600 ring-1 ring-gray-950/5 dark:bg-white/5 dark:text-gray-300 dark:ring-white/10">
             <x-filament::icon icon="heroicon-m-lock-closed" class="h-5 w-5 shrink-0 text-gray-400" />
-            {{ __('general.user_permissions.read_only_role') }}
+            {{ $this->readOnlyMessage() }}
         </div>
     @endunless
 
