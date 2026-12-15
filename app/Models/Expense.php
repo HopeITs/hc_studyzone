@@ -21,7 +21,7 @@ class Expense extends Model
     protected $casts = [
         'type' => ExpenseType::class,
         'amount' => 'integer',
-        'date' => 'date',
+        'date' => 'date:Y-m-d',
     ];
 
     protected static function booted(): void
