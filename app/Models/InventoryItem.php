@@ -28,7 +28,7 @@ class InventoryItem extends Model
         'purchase_cost' => 'integer',
         'sale_price' => 'integer',
         'min_stock_threshold' => 'integer',
-        'last_purchase_date' => 'date',
+        'last_purchase_date' => 'date:Y-m-d',
         'is_active' => 'boolean',
     ];
 
