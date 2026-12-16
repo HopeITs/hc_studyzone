@@ -406,6 +406,7 @@ return [
                     'Open a shift',
                     'Close a shift',
                     'Print a shift statement',
+                    'Open a backdated shift',
                 ],
             ],
             'months' => [

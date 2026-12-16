@@ -3,15 +3,21 @@
 namespace App\Filament\Resources\CashShiftResource\Pages;
 
 use App\Enums\Roles;
+use App\Enums\UserPermission;
 use App\Filament\Resources\CashShiftResource;
 use App\Models\CashShift;
 use App\Models\Center;
+use App\Models\LockedMonth;
 use App\Support\FinanceAccess;
+use Closure;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
+use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 
@@ -48,6 +54,27 @@ class ListCashShifts extends ListRecords
                         ->minValue(0)
                         ->suffix('SYP')
                         ->required(),
+
+                    // Today by default; a manager ticks this to enter a past day's sales.
+                    Checkbox::make('backdated')
+                        ->label(__('finance.labels.backdated_entry'))
+                        ->helperText(__('finance.labels.backdated_entry_hint'))
+                        ->live()
+                        ->visible(fn (): bool => FinanceAccess::permits(UserPermission::OpenBackdatedShift)),
+
+                    DatePicker::make('day')
+                        ->label(__('finance.labels.shift_day'))
+                        ->native(false)
+                        ->displayFormat('Y-m-d')
+                        ->closeOnDateSelection()
+                        ->maxDate(today()->subDay())
+                        ->visible(fn (Get $get): bool => (bool) $get('backdated'))
+                        ->required(fn (Get $get): bool => (bool) $get('backdated'))
+                        ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                            if (LockedMonth::isLocked($value)) {
+                                $fail(__('finance.validation.month_locked'));
+                            }
+                        }),
                 ])
                 ->action(function (array $data): void {
                     $user = Auth::user();
@@ -76,7 +103,18 @@ class ListCashShifts extends ListRecords
                         return;
                     }
 
-                    if (CashShift::openShiftForCenter($centerId)) {
+                    $backdated = (bool) ($data['backdated'] ?? false);
+
+                    if ($backdated && ! FinanceAccess::permits(UserPermission::OpenBackdatedShift)) {
+                        Notification::make()
+                            ->title(__('finance.messages.not_allowed'))
+                            ->danger()
+                            ->send();
+
+                        return;
+                    }
+
+                    if (! $backdated && CashShift::openShiftForCenter($centerId)) {
                         Notification::make()
                             ->title(__('finance.messages.center_has_open_shift'))
                             ->danger()
@@ -88,7 +126,7 @@ class ListCashShifts extends ListRecords
                     // The model re-checks race-safely and throws if a shift
                     // was opened for this center in the meantime.
                     try {
-                        CashShift::open($centerId, $user->id, (int) $data['opening_cash']);
+                        $shift = CashShift::open($centerId, $user->id, (int) $data['opening_cash'], $backdated ? $data['day'] : null);
                     } catch (ValidationException $e) {
                         Notification::make()
                             ->title(collect($e->errors())->flatten()->first())
@@ -99,7 +137,9 @@ class ListCashShifts extends ListRecords
                     }
 
                     Notification::make()
-                        ->title(__('finance.messages.shift_opened'))
+                        ->title($shift->is_backdated
+                            ? __('finance.messages.backdated_shift_opened', ['day' => $shift->opened_at->format('Y-m-d')])
+                            : __('finance.messages.shift_opened'))
                         ->success()
                         ->send();
                 }),

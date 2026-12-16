@@ -92,10 +92,16 @@ class StudentEntry extends Model
     /** The student's entry today at a center (latest, if several). */
     public static function todayFor(string $studentId, int $centerId, bool $lock = false): ?self
     {
+        return static::onDayFor($studentId, $centerId, today(), $lock);
+    }
+
+    /** The student's entry at this center on the given day, if any. */
+    public static function onDayFor(string $studentId, int $centerId, \DateTimeInterface|string $day, bool $lock = false): ?self
+    {
         return static::query()
             ->where('student_id', $studentId)
             ->where('center_id', $centerId)
-            ->whereDate('entry_time', today())
+            ->whereDate('entry_time', $day)
             ->latest('entry_time')
             ->when($lock, fn ($query) => $query->lockForUpdate())
             ->first();

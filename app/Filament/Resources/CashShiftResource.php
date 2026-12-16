@@ -26,6 +26,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -114,6 +115,19 @@ class CashShiftResource extends Resource
                             ->label(__('finance.labels.closed_at'))
                             ->dateTime('Y-m-d H:i')
                             ->placeholder('-'),
+
+                        TextEntry::make('is_backdated')
+                            ->label(__('finance.labels.backdated'))
+                            ->badge()
+                            ->color('warning')
+                            ->formatStateUsing(fn (): string => __('finance.labels.backdated'))
+                            ->visible(fn (CashShift $record): bool => $record->is_backdated),
+
+                        // A backdated shift's times are its day; this is when it was really entered.
+                        TextEntry::make('created_at')
+                            ->label(__('finance.labels.entered_at'))
+                            ->dateTime('Y-m-d H:i')
+                            ->visible(fn (CashShift $record): bool => $record->is_backdated),
                     ])->columns(3),
 
                 Section::make(fn (CashShift $record) => $record->isOpen()
@@ -202,6 +216,11 @@ class CashShiftResource extends Resource
                 TextColumn::make('opened_at')
                     ->label(__('finance.labels.opened_at'))
                     ->dateTime('Y-m-d H:i')
+                    ->description(fn (CashShift $record): ?string => $record->is_backdated
+                        ? __('finance.labels.backdated_entered_at', ['at' => $record->created_at->format('Y-m-d H:i')])
+                        : null)
+                    ->icon(fn (CashShift $record): ?string => $record->is_backdated ? 'heroicon-o-calendar-days' : null)
+                    ->iconColor('warning')
                     ->sortable(),
 
                 TextColumn::make('closed_at')
@@ -265,6 +284,9 @@ class CashShiftResource extends Resource
                         CashShiftStatus::Open->value => __('finance.shift_status.open'),
                         CashShiftStatus::Closed->value => __('finance.shift_status.closed'),
                     ]),
+
+                TernaryFilter::make('is_backdated')
+                    ->label(__('finance.labels.backdated')),
 
                 SelectFilter::make('center_id')
                     ->label(__('finance.labels.center'))
