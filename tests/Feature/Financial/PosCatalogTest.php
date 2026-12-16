@@ -86,7 +86,9 @@ it('lists every admission category and ties an admission to a registered student
         ->set('activeTab', PosCatalog::ADMISSIONS);
 
     $cards = $pos->instance()->catalog;
-    expect($cards)->toHaveCount(count(EntryType::cases()))
+    // The reduced daily entry is offered only where it has a price.
+    expect($cards)->toHaveCount(count(EntryType::cases()) - 1)
+        ->and($cards->firstWhere('key', 'a-'.EntryType::DailyReduced()))->toBeNull()
         ->and($cards->firstWhere('key', 'a-'.EntryType::Daily())['unit_price'])->toBe(500)
         ->and($cards->firstWhere('key', 'a-'.EntryType::Free())['unit_price'])->toBe(0)
         ->and($cards->firstWhere('key', 'a-'.EntryType::Course())['unit_price'])->toBeNull();

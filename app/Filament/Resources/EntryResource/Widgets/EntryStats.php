@@ -177,6 +177,14 @@ class EntryStats extends BaseWidget
             ->groupBy('entry_type')
             ->pluck('total', 'entry_type');
 
+        $freeCount = (int) ($entryTypeCounts[EntryType::Free()] ?? 0);
+        $free = Stat::make(__('general.entry-types.'.EntryType::Free()), $freeCount)
+            ->extraAttributes(['class' => 'donor-hide']);
+
+        if ($freeCount > 0 && ! in_array('free', $this->hiddenCards, true) && Schema::hasColumn('student_entries', 'discount_reason_id')) {
+            $free->description($this->reasonBreakdown(EntryType::Free));
+        }
+
         $daily = $this->dailyStat(EntryType::Daily, 'daily', (int) ($entryTypeCounts[EntryType::Daily()] ?? 0));
         $dailyReduced = $this->dailyStat(EntryType::DailyReduced, 'daily_reduced', (int) ($entryTypeCounts[EntryType::DailyReduced()] ?? 0));
 
@@ -235,8 +243,7 @@ class EntryStats extends BaseWidget
             'work' => Stat::make(__('general.labels.working_entries'), (int) ($purposeCounts[EntryPurpose::Working()] ?? 0)),
             'study' => Stat::make(__('general.labels.studying_entries'), (int) ($purposeCounts[EntryPurpose::Studying()] ?? 0)),
 
-            'free' => Stat::make(__('general.entry-types.'.EntryType::Free()), (int) ($entryTypeCounts[EntryType::Free()] ?? 0))
-                ->extraAttributes(['class' => 'donor-hide']),
+            'free' => $free,
             'daily' => $daily,
             'daily_reduced' => $dailyReduced,
             'monthly' => $monthly,
@@ -286,28 +293,37 @@ class EntryStats extends BaseWidget
         $html = '<span class="donor-hide">'.e($description).'</span>';
 
         if ($type === EntryType::DailyReduced && $count > 0 && Schema::hasColumn('student_entries', 'discount_reason_id')) {
-            $html .= '<br><span class="donor-hide">'.e($this->reasonBreakdown()).'</span>';
+            $html .= '<br><span class="donor-hide">'.e($this->reasonBreakdown(EntryType::DailyReduced)).'</span>';
         }
 
         return $stat->description(new HtmlString($html));
     }
 
-    /** «reason: count · …» of the reduced daily visits in the table. */
-    private function reasonBreakdown(): string
+    /**
+     * «reason: count · …» of the reduced daily or free visits in the table;
+     * free visits recorded before the reasons count as «no reason».
+     */
+    private function reasonBreakdown(EntryType $type): string
     {
-        $counts = $this->getPageTableQuery()
-            ->where('entry_type', EntryType::DailyReduced())
+        $rows = $this->getPageTableQuery()
+            ->where('entry_type', $type->value)
             ->reorder()
             ->toBase()
-            ->selectRaw('discount_reason_id, COUNT(*) as total')
-            ->groupBy('discount_reason_id')
-            ->pluck('total', 'discount_reason_id');
+            ->selectRaw('discount_reason_id, discount_note IS NULL as without_note, COUNT(*) as total')
+            ->groupBy('discount_reason_id', 'without_note')
+            ->get();
 
-        $names = DiscountReason::query()->whereIn('id', $counts->keys()->filter())->pluck('name', 'id');
+        $names = DiscountReason::query()->whereIn('id', $rows->pluck('discount_reason_id')->filter())->pluck('name', 'id');
 
-        return $counts
+        return $rows
+            ->groupBy(fn ($row): string => match (true) {
+                $row->discount_reason_id !== null => (string) ($names[$row->discount_reason_id] ?? $row->discount_reason_id),
+                ! $row->without_note => __('general.discount_reasons.other'),
+                default => __('general.discount_reasons.no_reason'),
+            })
+            ->map(fn ($group): int => (int) $group->sum('total'))
             ->sortDesc()
-            ->map(fn ($total, $id): string => ($names[$id] ?? __('general.discount_reasons.other')).': '.$total)
+            ->map(fn (int $total, string $label): string => $label.': '.$total)
             ->implode(' · ');
     }
 }

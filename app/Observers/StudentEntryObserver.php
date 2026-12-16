@@ -4,6 +4,7 @@ namespace App\Observers;
 
 use App\Enums\EntryType;
 use App\Models\AdmissionPrice;
+use App\Models\DiscountReason;
 use App\Models\LockedMonth;
 use App\Models\StudentEntry;
 use App\Support\MonthlySubscription;
@@ -108,14 +109,16 @@ class StudentEntryObserver
     }
 
     /**
-     * A reduced daily entry says why it is reduced: a reason from the list,
-     * or «other» (no reason) with a note. Other entries carry neither.
+     * A reduced daily or free entry says why: a reason of its kind from the
+     * list, or «other» (no reason) with a note. Other entries carry neither.
+     * A free entry recorded before the free reasons may stay without one.
      */
     protected function settleDiscountReason(StudentEntry $entry): void
     {
         $entry->discount_note = trim((string) $entry->discount_note) ?: null;
+        $kind = DiscountReason::kindFor($entry->entry_type);
 
-        if ((int) $entry->entry_type !== EntryType::DailyReduced()) {
+        if ($kind === null) {
             $entry->discount_reason_id = null;
             $entry->discount_note = null;
 
@@ -123,18 +126,27 @@ class StudentEntryObserver
         }
 
         if ($entry->discount_reason_id !== null) {
+            if (DiscountReason::query()->whereKey($entry->discount_reason_id)->value('kind') !== $kind) {
+                $this->refuseReason(__('general.discount_reasons.wrong_kind'));
+            }
+
             $entry->discount_note = null;
 
             return;
         }
 
-        if ($entry->discount_note === null) {
-            $message = __('general.discount_reasons.required');
+        $keepsOldFreeEntry = $kind === DiscountReason::KIND_FREE && $entry->exists && ! $entry->isDirty('entry_type');
 
-            Notification::make()->title($message)->danger()->send();
-
-            throw ValidationException::withMessages(['discount_reason_id' => $message]);
+        if ($entry->discount_note === null && ! $keepsOldFreeEntry) {
+            $this->refuseReason(__('general.discount_reasons.required.'.$kind));
         }
+    }
+
+    protected function refuseReason(string $message): never
+    {
+        Notification::make()->title($message)->danger()->send();
+
+        throw ValidationException::withMessages(['discount_reason_id' => $message]);
     }
 
     protected function refreshMonthly(mixed $studentId, mixed $centerId, mixed $entryType, mixed $time): void

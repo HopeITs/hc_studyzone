@@ -195,6 +195,8 @@ class CreateStudentEntry extends Page
                                 if (! in_array((int) $get('purpose'), EntryPurpose::forEntryType((int) $state), true)) {
                                     $set('purpose', EntryPurpose::defaultFor((int) $state));
                                 }
+                                // A reason belongs to one kind of entry.
+                                $set('discount_reason', null);
                             })
                             ->required()
                             ->columnSpan(1),

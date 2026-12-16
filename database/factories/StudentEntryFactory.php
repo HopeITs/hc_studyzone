@@ -27,6 +27,10 @@ class StudentEntryFactory extends Factory
             'user_id' => $user,
             'center_id' => $center,
             'entry_type' => rand(0, 2),
+            // A free entry gives a reason of its kind.
+            'discount_reason_id' => fn (array $attributes) => \App\Models\DiscountReason::kindFor($attributes['entry_type']) === null
+                ? null
+                : \App\Models\DiscountReason::query()->where('kind', \App\Models\DiscountReason::kindFor($attributes['entry_type']))->inRandomOrder()->value('id'),
             'use_printer' => $this->faker->boolean(),
             'use_drawer' => $this->faker->boolean(),
             'use_mecrator' => $this->faker->boolean(),
