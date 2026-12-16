@@ -68,6 +68,8 @@ function maEntry($test, EntryType $type, array $fees = [], ?Center $center = nul
         'user_id' => $test->admin->id,
         'entry_type' => $type(),
         'entry_time' => $test->today.' 10:00:00',
+        // Free entries give a reason.
+        'discount_note' => $type === EntryType::Free ? 'test' : null,
     ]);
 
     // Fees are snapshotted by the app; set them outright so the test is exact.
