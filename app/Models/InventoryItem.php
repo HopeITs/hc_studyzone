@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\InventoryCategory;
 use App\Enums\InventoryUnit;
 use App\Enums\StockMovementType;
 use App\Traits\ActivityLog;
@@ -20,6 +21,31 @@ class InventoryItem extends Model
     use ActivityLog, HasFactory;
 
     protected $guarded = ['id'];
+
+    /**
+     * A category is chosen from InventoryCategory, never typed: whatever path
+     * writes an item (screen, Excel, old-sales import), a name outside the
+     * list is refused. Items with no category yet may still be saved.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (self $item): void {
+            if (! $item->isDirty('category') || $item->category === null) {
+                return;
+            }
+
+            $category = InventoryCategory::fromName($item->category);
+
+            if ($category === null) {
+                throw ValidationException::withMessages([
+                    'category' => __('inventory.validation.invalid_category', ['name' => $item->category]),
+                ]);
+            }
+
+            // Store the exact name from the list (spacing or letter forms may differ).
+            $item->category = $category->value;
+        });
+    }
 
     protected $casts = [
         'unit' => InventoryUnit::class,

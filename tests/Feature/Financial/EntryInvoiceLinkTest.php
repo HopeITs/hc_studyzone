@@ -94,7 +94,7 @@ it('keeps historical entry services out of newly generated invoices', function (
 it('links POS internet and drinks to the visit and removes the service when cancelled', function () {
     $drink = InventoryItem::factory()->create([
         'center_id' => $this->center->id,
-        'category' => EntryInvoiceService::DRINK_CATEGORY,
+        'category' => EntryInvoiceService::DRINK_CATEGORIES[0],
         'sale_price' => 100,
     ]);
     StockMovement::factory()->create([
@@ -139,7 +139,7 @@ it('links POS internet and drinks to the visit and removes the service when canc
 it('warns for every sale without a visit, including ordinary items', function () {
     $this->actingAs($this->admin);
     Filament::setCurrentPanel(Filament::getPanel('admin'));
-    $item = InventoryItem::factory()->create(['center_id' => $this->center->id, 'category' => 'Retail']);
+    $item = InventoryItem::factory()->create(['center_id' => $this->center->id, 'category' => 'قرطاسية']);
 
     // Internet is sold to registered students only: one with no visit today.
     $studentWithoutVisit = Student::factory()->create(['street_id' => $this->student->street_id]);
@@ -157,7 +157,7 @@ it('warns for every sale without a visit, including ordinary items', function ()
 
     $drink = InventoryItem::factory()->create([
         'center_id' => $this->center->id,
-        'category' => EntryInvoiceService::DRINK_CATEGORY,
+        'category' => EntryInvoiceService::DRINK_CATEGORIES[0],
     ]);
     Livewire::test(PointOfSale::class)
         ->set('centerId', $this->center->id)

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Enums\InventoryCategory;
 use App\Enums\InventoryUnit;
 use App\Enums\Roles;
 use App\Enums\UserPermission;
@@ -136,9 +137,12 @@ class InventoryItemResource extends Resource
                             ->required()
                             ->maxLength(255),
 
-                        TextInput::make('category')
+                        // A fixed list for every center: never typed by hand.
+                        Select::make('category')
                             ->label(__('inventory.fields.category'))
-                            ->maxLength(255),
+                            ->options(InventoryCategory::options())
+                            ->in(InventoryCategory::values())
+                            ->required(),
 
                         Select::make('center_id')
                             ->label(__('inventory.fields.center'))
@@ -681,14 +685,7 @@ class InventoryItemResource extends Resource
 
                 SelectFilter::make('category')
                     ->label(__('inventory.filters.category'))
-                    ->options(
-                        fn () => static::getEloquentQuery()
-                            ->whereNotNull('category')
-                            ->distinct()
-                            ->orderBy('category')
-                            ->pluck('category', 'category')
-                            ->all()
-                    )
+                    ->options(InventoryCategory::options())
                     ->searchable()
                     ->columnSpan(1),
 

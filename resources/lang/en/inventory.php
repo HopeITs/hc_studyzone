@@ -54,6 +54,7 @@ return [
 
     'validation' => [
         'invalid_units_per_pack' => 'Units per purchase pack must be 1 or more',
+        'invalid_category' => 'The category ":name" is not on the list. Pick one from the dropdown.',
     ],
 
     'units' => [

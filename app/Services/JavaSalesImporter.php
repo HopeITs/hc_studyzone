@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\InventoryCategory;
 use App\Enums\InvoiceStatus;
 use App\Models\InventoryItem;
 use App\Models\Invoice;
@@ -387,7 +388,8 @@ class JavaSalesImporter
                 'center_id' => $centerId,
                 'user_id' => $userId,
                 'name' => $name,
-                'category' => $info['section'],
+                // The old POS menu section, placed on the fixed list.
+                'category' => InventoryCategory::fromLegacy($info['section'])->value,
                 'sale_price' => $info['price'],
                 'is_active' => false,
                 'legacy_key' => self::ITEM_KEY_PREFIX.sha1($name),

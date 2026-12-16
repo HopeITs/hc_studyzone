@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Enums\InventoryCategory;
 use App\Enums\InventoryUnit;
 use App\Models\Center;
 use App\Models\InventoryItem;
@@ -21,7 +22,7 @@ class InventoryItemFactory extends Factory
             'center_id' => Center::factory(),
             'user_id' => User::factory(),
             'name' => $this->faker->words(2, true),
-            'category' => $this->faker->randomElement(['مشروبات', 'سناكس', 'قرطاسية']),
+            'category' => $this->faker->randomElement([InventoryCategory::HotDrinks->value, InventoryCategory::Food->value, InventoryCategory::Stationery->value]),
             'unit' => $this->faker->randomElement(InventoryUnit::values()),
             'purchase_cost' => $cost,
             'sale_price' => (int) round($cost * 1.4),

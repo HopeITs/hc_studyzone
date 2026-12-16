@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Enums\ExpenseType;
+use App\Enums\InventoryCategory;
 use App\Enums\InvoiceStatus;
 use App\Enums\StockMovementType;
 use App\Models\Expense;
@@ -189,7 +190,7 @@ class LegacyDatabaseImporter
                 'center_id' => $this->centerId,
                 'user_id' => $this->userId,
                 'name' => trim((string) $row[$map['name']]),
-                'category' => $map['category'] !== null ? ($row[$map['category']] ?? null) : null,
+                'category' => InventoryCategory::fromLegacy($map['category'] !== null ? ($row[$map['category']] ?? null) : null)->value,
                 'purchase_cost' => $this->convert($row[$map['purchase_cost']] ?? 0, null),
                 'sale_price' => $this->convert($row[$map['sale_price']] ?? 0, null),
                 'is_active' => true,

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\InventoryCategory;
 use App\Enums\InvoiceStatus;
 use App\Models\CashShift;
 use App\Models\EntryService;
@@ -28,7 +29,8 @@ use Illuminate\Validation\ValidationException;
  */
 class EntryInvoiceService
 {
-    public const DRINK_CATEGORY = 'مشروبات';
+    /** Item categories listed as the drinks a student bought on the entry screen. */
+    public const DRINK_CATEGORIES = [InventoryCategory::HotDrinks->value, InventoryCategory::ColdDrinks->value];
 
     public function assertDailyServiceAvailable(EntryService $row): void
     {

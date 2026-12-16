@@ -182,6 +182,7 @@ it('creating an item with boxes bought now records the first purchase', function
     Livewire\Livewire::test(InventoryItemResource\Pages\CreateInventoryItem::class)
         ->fillForm([
             'name' => '3 ب 1',
+            'category' => 'مشروبات ساخنة',
             'center_id' => $center->id,
             'unit' => 'piece',
             'purchase_unit' => 'box',
@@ -215,6 +216,7 @@ it('creating an item without a bought-now quantity records no movement', functio
     Livewire\Livewire::test(InventoryItemResource\Pages\CreateInventoryItem::class)
         ->fillForm([
             'name' => 'شاي',
+            'category' => 'مشروبات ساخنة',
             'center_id' => $center->id,
             'unit' => 'piece',
             'min_stock_threshold' => 0,

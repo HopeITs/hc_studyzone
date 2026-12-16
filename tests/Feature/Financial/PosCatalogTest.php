@@ -51,8 +51,8 @@ it('sorts services by their reference and items by their category, new ones incl
     $internet = ($this->makeService)('انترنت', 'use_internet');
     $newService = ($this->makeService)('خدمة جديدة', null);
     $tea = InventoryItem::factory()->create(['center_id' => $this->center->id, 'name' => 'شاي', 'category' => 'مشروبات ساخنة']);
-    $chips = InventoryItem::factory()->create(['center_id' => $this->center->id, 'name' => 'شيبس', 'category' => 'سناكس']);
-    $other = InventoryItem::factory()->create(['center_id' => $this->center->id, 'name' => 'فرشاة', 'category' => 'أدوات أسنان']);
+    $chips = InventoryItem::factory()->create(['center_id' => $this->center->id, 'name' => 'شيبس', 'category' => 'مأكولات']);
+    $other = InventoryItem::factory()->create(['center_id' => $this->center->id, 'name' => 'سكر', 'category' => 'مواد أولية']);
 
     $pos = Livewire::test(PointOfSale::class)->set('centerId', $this->center->id);
 
@@ -70,8 +70,8 @@ it('sorts services by their reference and items by their category, new ones incl
     $pos->set('activeTab', PosCatalog::FOOD);
     expect($keys())->toBe(['i-'.$chips->id]);
 
-    expect($pos->instance()->tabs)->toContain('أدوات أسنان');
-    $pos->set('activeTab', 'أدوات أسنان');
+    expect($pos->instance()->tabs)->toContain('مواد أولية');
+    $pos->set('activeTab', 'مواد أولية');
     expect($keys())->toBe(['i-'.$other->id]);
 
     $pos->set('activeTab', 'all');
@@ -85,11 +85,23 @@ it('lists every admission category and ties an admission to a registered student
         ->set('centerId', $this->center->id)
         ->set('activeTab', PosCatalog::ADMISSIONS);
 
+    // The reduced daily entry is offered only where it has a price today:
+    // every other category shows, priced or not.
     $cards = $pos->instance()->catalog;
-    expect($cards)->toHaveCount(count(EntryType::cases()))
+    expect($cards)->toHaveCount(count(EntryType::cases()) - 1)
+        ->and($cards->firstWhere('key', 'a-'.EntryType::DailyReduced()))->toBeNull()
         ->and($cards->firstWhere('key', 'a-'.EntryType::Daily())['unit_price'])->toBe(500)
         ->and($cards->firstWhere('key', 'a-'.EntryType::Free())['unit_price'])->toBe(0)
         ->and($cards->firstWhere('key', 'a-'.EntryType::Course())['unit_price'])->toBeNull();
+
+    AdmissionPrice::schedule($this->center->id, EntryType::DailyReduced, 300, today()->toDateString());
+
+    $priced = Livewire::test(PointOfSale::class)
+        ->set('centerId', $this->center->id)
+        ->set('activeTab', PosCatalog::ADMISSIONS)
+        ->instance()->catalog;
+    expect($priced)->toHaveCount(count(EntryType::cases()))
+        ->and($priced->firstWhere('key', 'a-'.EntryType::DailyReduced())['unit_price'])->toBe(300);
 
     $street = Street::create(['name' => ['en' => 'Test Street'], 'city_id' => $this->center->city_id]);
     $student = Student::factory()->create(['street_id' => $street->id, 'religion' => 1, 'nationality' => 'other']);

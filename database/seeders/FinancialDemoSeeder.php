@@ -213,14 +213,14 @@ class FinancialDemoSeeder extends Seeder
     private function seedInventoryItems(Center $center, User $manager): array
     {
         $catalog = [
-            ['name' => 'مياه معدنية صغيرة', 'category' => 'مشروبات', 'unit' => InventoryUnit::Piece, 'purchase_cost' => 2, 'sale_price' => 5, 'min_stock_threshold' => 24, 'supplier' => 'شركة المياه الوطنية'],
-            ['name' => 'عصير علبة', 'category' => 'مشروبات', 'unit' => InventoryUnit::Piece, 'purchase_cost' => 4, 'sale_price' => 8, 'min_stock_threshold' => 12, 'supplier' => 'مستودع الريان'],
+            ['name' => 'مياه معدنية صغيرة', 'category' => 'مشروبات باردة', 'unit' => InventoryUnit::Piece, 'purchase_cost' => 2, 'sale_price' => 5, 'min_stock_threshold' => 24, 'supplier' => 'شركة المياه الوطنية'],
+            ['name' => 'عصير علبة', 'category' => 'مشروبات باردة', 'unit' => InventoryUnit::Piece, 'purchase_cost' => 4, 'sale_price' => 8, 'min_stock_threshold' => 12, 'supplier' => 'مستودع الريان'],
             ['name' => 'قهوة سادة (كوب)', 'category' => 'مشروبات ساخنة', 'unit' => InventoryUnit::Piece, 'purchase_cost' => 3, 'sale_price' => 10, 'min_stock_threshold' => 20, 'supplier' => 'محمصة الشام'],
             ['name' => 'شاي (كوب)', 'category' => 'مشروبات ساخنة', 'unit' => InventoryUnit::Piece, 'purchase_cost' => 1, 'sale_price' => 5, 'min_stock_threshold' => 20, 'supplier' => 'مستودع الريان'],
             ['name' => 'نسكافيه (كوب)', 'category' => 'مشروبات ساخنة', 'unit' => InventoryUnit::Piece, 'purchase_cost' => 4, 'sale_price' => 12, 'min_stock_threshold' => 15, 'supplier' => 'محمصة الشام'],
-            ['name' => 'بسكويت', 'category' => 'سناكس', 'unit' => InventoryUnit::Piece, 'purchase_cost' => 3, 'sale_price' => 6, 'min_stock_threshold' => 12, 'supplier' => 'مستودع الريان'],
-            ['name' => 'شيبس', 'category' => 'سناكس', 'unit' => InventoryUnit::Piece, 'purchase_cost' => 3, 'sale_price' => 7, 'min_stock_threshold' => 12, 'supplier' => 'مستودع الريان'],
-            ['name' => 'شوكولا', 'category' => 'سناكس', 'unit' => InventoryUnit::Piece, 'purchase_cost' => 5, 'sale_price' => 10, 'min_stock_threshold' => 12, 'supplier' => 'مستودع الريان'],
+            ['name' => 'بسكويت', 'category' => 'مأكولات', 'unit' => InventoryUnit::Piece, 'purchase_cost' => 3, 'sale_price' => 6, 'min_stock_threshold' => 12, 'supplier' => 'مستودع الريان'],
+            ['name' => 'شيبس', 'category' => 'مأكولات', 'unit' => InventoryUnit::Piece, 'purchase_cost' => 3, 'sale_price' => 7, 'min_stock_threshold' => 12, 'supplier' => 'مستودع الريان'],
+            ['name' => 'شوكولا', 'category' => 'مأكولات', 'unit' => InventoryUnit::Piece, 'purchase_cost' => 5, 'sale_price' => 10, 'min_stock_threshold' => 12, 'supplier' => 'مستودع الريان'],
             ['name' => 'دفتر 60 ورقة', 'category' => 'قرطاسية', 'unit' => InventoryUnit::Piece, 'purchase_cost' => 15, 'sale_price' => 25, 'min_stock_threshold' => 10, 'supplier' => 'مكتبة الأمل'],
             ['name' => 'قلم حبر أزرق', 'category' => 'قرطاسية', 'unit' => InventoryUnit::Piece, 'purchase_cost' => 3, 'sale_price' => 6, 'min_stock_threshold' => 20, 'supplier' => 'مكتبة الأمل'],
             ['name' => 'رزمة ورق A4', 'category' => 'قرطاسية', 'unit' => InventoryUnit::Ream, 'purchase_cost' => 180, 'sale_price' => 240, 'min_stock_threshold' => 5, 'supplier' => 'مكتبة الأمل'],

@@ -12,6 +12,7 @@ use App\Models\ServiceCategory;
 use App\Models\StockMovement;
 use App\Services\FinanceReportService;
 use App\Support\FinanceDisplay;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 function frInvoice(Center $center, InvoiceStatus $status = InvoiceStatus::Paid, array $attrs = []): Invoice
@@ -26,8 +27,12 @@ function frItemLine(Invoice $invoice, ?string $category, int $lineTotal): Invoic
 {
     $item = InventoryItem::factory()->create([
         'center_id' => $invoice->center_id,
-        'category' => $category,
+        'category' => null,
     ]);
+
+    // Written straight to the table: reports must still read the names items
+    // carried before the fixed list (the model refuses them on save).
+    DB::table('inventory_items')->where('id', $item->id)->update(['category' => $category]);
 
     return InvoiceItem::create([
         'invoice_id' => $invoice->id,

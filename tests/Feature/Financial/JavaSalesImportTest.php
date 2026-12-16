@@ -150,7 +150,7 @@ it('the stock import adopts a placeholder created by the sales import', function
     $spreadsheet->getActiveSheet()->fromArray([
         'اسم المادة', 'التصنيف', 'الوحدة', 'سعر الشراء', 'سعر البيع', 'الكمية الحالية', 'حد التنبيه', 'المورد', 'تاريخ آخر شراء', 'ملاحظات',
     ], null, 'A2');
-    $spreadsheet->getActiveSheet()->fromArray(['شاي', 'مشروبات', 'قطعة', 20, 40, 50, 5, null, null, null], null, 'A3');
+    $spreadsheet->getActiveSheet()->fromArray(['شاي', 'مشروبات ساخنة', 'قطعة', 20, 40, 50, 5, null, null, null], null, 'A3');
     (new Xlsx($spreadsheet))->save($path);
 
     $importer = app(FinanceTemplateImporter::class);
