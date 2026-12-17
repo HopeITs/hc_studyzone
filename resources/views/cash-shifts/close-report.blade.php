@@ -119,6 +119,12 @@
             <span>{{ __('finance.print.period') }}</span>
             <span>{{ $shift->opened_at->format('Y-m-d H:i') }} &larr; {{ $shift->closed_at?->format('Y-m-d H:i') }}</span>
         </div>
+        @if ($shift->is_backdated)
+            <div>
+                <span>{{ __('finance.labels.backdated') }}</span>
+                <span>{{ __('finance.labels.backdated_entered_at', ['at' => $shift->created_at->format('Y-m-d H:i')]) }}</span>
+            </div>
+        @endif
     </div>
 
     <div class="totals">

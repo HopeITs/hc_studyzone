@@ -34,8 +34,43 @@
             @endif
 
             @if ($this->effectiveCenterId())
+                {{-- Which shift sales go to: today's, or the open backdated one (managers only) --}}
+                @if ($this->backdatedShift)
+                    <div class="flex flex-wrap gap-2" role="group" aria-label="{{ __('pos.shift_switch.label') }}">
+                        <button
+                            type="button"
+                            wire:click="$set('useBackdatedShift', false)"
+                            aria-pressed="{{ $this->isBackdatedMode() ? 'false' : 'true' }}"
+                            @class([
+                                'rounded-full px-3 py-1.5 text-sm font-medium transition',
+                                'bg-[#023D55] text-white dark:bg-[#F99E1E] dark:text-[#023D55]' => ! $this->isBackdatedMode(),
+                                'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-white/5 dark:text-gray-200 dark:hover:bg-white/10' => $this->isBackdatedMode(),
+                            ])
+                        >
+                            {{ __('pos.shift_switch.today') }}
+                        </button>
+                        <button
+                            type="button"
+                            wire:click="$set('useBackdatedShift', true)"
+                            aria-pressed="{{ $this->isBackdatedMode() ? 'true' : 'false' }}"
+                            @class([
+                                'rounded-full px-3 py-1.5 text-sm font-medium transition',
+                                'bg-warning-600 text-white' => $this->isBackdatedMode(),
+                                'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-white/5 dark:text-gray-200 dark:hover:bg-white/10' => ! $this->isBackdatedMode(),
+                            ])
+                        >
+                            {{ __('pos.shift_switch.backdated', ['day' => $this->backdatedShift->opened_at->format('Y-m-d')]) }}
+                        </button>
+                    </div>
+                @endif
+
                 {{-- Cash shift status --}}
-                @if (! $this->openShift)
+                @if ($this->isBackdatedMode())
+                    <div class="flex flex-wrap items-center gap-2 rounded-xl bg-warning-50 p-3 text-sm font-semibold text-warning-800 ring-1 ring-warning-300 dark:bg-warning-500/10 dark:text-warning-400 dark:ring-warning-500/30">
+                        <x-heroicon-o-calendar-days class="h-5 w-5 shrink-0" />
+                        <span class="flex-1">{{ __('pos.shift_switch.banner', ['day' => $this->backdatedShift->opened_at->format('Y-m-d')]) }}</span>
+                    </div>
+                @elseif (! $this->openShift)
                     <div class="flex flex-wrap items-center gap-2 rounded-xl bg-danger-50 p-3 text-sm font-semibold text-danger-700 ring-1 ring-danger-300 dark:bg-danger-500/10 dark:text-danger-400 dark:ring-danger-500/30">
                         <x-heroicon-o-exclamation-triangle class="h-5 w-5 shrink-0" />
                         <span class="flex-1">{{ __('finance.validation.no_open_shift') }}</span>

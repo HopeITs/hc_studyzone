@@ -56,7 +56,7 @@ it('puts the existing finance actions in the matrix columns', function (): void 
     $modules = PermissionMatrix::modules();
 
     expect($modules['shifts']['columns'])->toBe(['view' => UserPermission::ViewShifts, 'create' => UserPermission::OpenShift, 'edit' => UserPermission::CloseShift, 'export' => UserPermission::PrintShiftReport])
-        ->and($modules['shifts']['extras'])->toBe([])
+        ->and($modules['shifts']['extras'])->toBe([UserPermission::OpenBackdatedShift])
         ->and($modules['financial_report']['columns'])->toBe(['view' => UserPermission::ViewFinancialReport, 'export' => UserPermission::PrintFinancialReport])
         ->and($modules['invoices']['columns']['delete'])->toBe(UserPermission::CancelInvoice);
 

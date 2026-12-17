@@ -7,11 +7,13 @@ namespace App\Models;
 use App\Enums\CashShiftStatus;
 use App\Enums\InvoiceStatus;
 use App\Traits\ActivityLog;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -23,6 +25,7 @@ class CashShift extends Model
 
     protected $casts = [
         'status' => CashShiftStatus::class,
+        'is_backdated' => 'boolean',
         'opened_at' => 'datetime',
         'closed_at' => 'datetime',
         'opening_cash' => 'integer',
@@ -82,12 +85,28 @@ class CashShift extends Model
         return $this->status === CashShiftStatus::Open;
     }
 
-    /** The currently open shift for a center, if any. */
+    /**
+     * The center's open shift for today's sales, if any. A backdated shift
+     * is never returned here: today's sales, expenses and entry fees must
+     * not land on a past day by accident.
+     */
     public static function openShiftForCenter(int $centerId): ?self
     {
         return static::query()
             ->where('center_id', $centerId)
             ->where('status', CashShiftStatus::Open)
+            ->where('is_backdated', false)
+            ->latest('opened_at')
+            ->first();
+    }
+
+    /** The center's open shift for entering a past day's sales, if any. */
+    public static function openBackdatedShiftForCenter(int $centerId): ?self
+    {
+        return static::query()
+            ->where('center_id', $centerId)
+            ->where('status', CashShiftStatus::Open)
+            ->where('is_backdated', true)
             ->latest('opened_at')
             ->first();
     }
@@ -96,37 +115,73 @@ class CashShift extends Model
      * Open a new shift for a center. Race-safe: the existing open shift (if any)
      * is locked, so two cashiers cannot both open one for the same center.
      *
-     * @throws ValidationException when the center already has an open shift.
+     * With a past $day the shift is backdated: it records that day's sales
+     * after the fact and lives beside today's shift, one of each per center.
+     * Today (or no day) opens an ordinary shift.
+     *
+     * @throws ValidationException when the center already has an open shift of
+     *                             that kind, the day is in the future, or its month is locked.
      */
-    public static function open(int $centerId, int $userId, int $openingCash): self
+    public static function open(int $centerId, int $userId, int $openingCash, CarbonInterface|string|null $day = null): self
     {
-        if (LockedMonth::isLocked(now())) {
+        $day = $day === null ? null : Carbon::parse($day)->startOfDay();
+
+        if ($day !== null && $day->isFuture()) {
+            throw ValidationException::withMessages([
+                'shift' => __('finance.validation.shift_day_in_future'),
+            ]);
+        }
+
+        $backdated = $day !== null && $day->lt(today());
+        $openedAt = $backdated ? $day->copy()->setTimeFrom(now()) : now();
+
+        if (LockedMonth::isLocked(now()) || LockedMonth::isLocked($openedAt)) {
             throw ValidationException::withMessages([
                 'shift' => __('finance.validation.month_locked'),
             ]);
         }
 
-        return DB::transaction(function () use ($centerId, $userId, $openingCash): self {
+        return DB::transaction(function () use ($centerId, $userId, $openingCash, $backdated, $openedAt): self {
             $alreadyOpen = static::query()
                 ->where('center_id', $centerId)
                 ->where('status', CashShiftStatus::Open)
+                ->where('is_backdated', $backdated)
                 ->lockForUpdate()
                 ->exists();
 
             if ($alreadyOpen) {
                 throw ValidationException::withMessages([
-                    'shift' => __('finance.messages.center_has_open_shift'),
+                    'shift' => __($backdated
+                        ? 'finance.messages.center_has_open_backdated_shift'
+                        : 'finance.messages.center_has_open_shift'),
                 ]);
             }
 
             return static::create([
                 'center_id' => $centerId,
                 'user_id' => $userId,
-                'opened_at' => now(),
+                'opened_at' => $openedAt,
                 'opening_cash' => $openingCash,
                 'status' => CashShiftStatus::Open,
+                'is_backdated' => $backdated,
             ]);
         });
+    }
+
+    /**
+     * The time to record on anything this shift takes in right now. An
+     * ordinary shift uses the real time; a backdated one keeps its own day
+     * with the current time of day, never earlier than the shift's opening.
+     */
+    public function stamp(): Carbon
+    {
+        if (! $this->is_backdated) {
+            return now();
+        }
+
+        $at = $this->opened_at->copy()->setTimeFrom(now());
+
+        return $at->lt($this->opened_at) ? $this->opened_at->copy() : $at;
     }
 
     /**
@@ -171,7 +226,7 @@ class CashShift extends Model
                 'counted_cash' => $countedCash,
                 'difference' => $difference,
                 'closing_note' => $note,
-                'closed_at' => now(),
+                'closed_at' => $shift->stamp(),
                 'status' => CashShiftStatus::Closed,
             ])->save();
 

@@ -43,6 +43,12 @@ return [
         'status' => 'Status',
         'opened_at' => 'Opened At',
         'closed_at' => 'Closed At',
+        'backdated' => 'Backdated',
+        'backdated_entry' => 'Enter a past day',
+        'backdated_entry_hint' => "For a past day's sales. Today's shift is untouched; every invoice in this shift is recorded on the day you pick.",
+        'shift_day' => 'Shift day',
+        'entered_at' => 'Actually entered at',
+        'backdated_entered_at' => 'Backdated — entered :at',
         'opening_cash' => 'Opening Cash',
         'cash_income' => 'Cash Income',
         'expenses_total' => 'Total Expenses',
@@ -94,6 +100,8 @@ return [
         'shift_closed' => 'Shift closed successfully',
         'shift_already_closed' => 'This shift is already closed',
         'center_has_open_shift' => 'This center already has an open shift',
+        'center_has_open_backdated_shift' => 'This center already has an open backdated shift — close it before opening another day.',
+        'backdated_shift_opened' => 'Backdated shift opened for :day',
         'not_allowed' => 'You are not allowed to perform this action',
         'close_shift_confirm' => 'Cash income and expenses will be snapshotted and the difference calculated. Closing a shift cannot be undone.',
     ],
@@ -116,6 +124,7 @@ return [
 
     // Validation
     'validation' => [
+        'shift_day_in_future' => 'A shift cannot be opened on a future day',
         'month_locked' => 'Cannot record in a locked month',
         'invalid_item' => 'Invalid item, or the item belongs to another center',
         'invalid_quantity' => 'Quantity must be at least 1',

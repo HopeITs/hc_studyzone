@@ -31,6 +31,7 @@ use Filament\Pages\Page;
 use Filament\Support\Enums\Width;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
@@ -85,6 +86,13 @@ class PointOfSale extends Page
     public $discountValue = null;
 
     public ?string $note = null;
+
+    /**
+     * Whether a manager is entering a past day's sales into the center's
+     * backdated shift. Client-writable: every use re-checks the permission
+     * and that the shift is still open (see backdatedShift).
+     */
+    public bool $useBackdatedShift = false;
 
     /** EntryType value of the admission being registered from the «دخوليات» tab, if any. */
     #[Locked]
@@ -171,7 +179,9 @@ class PointOfSale extends Page
 
     public function canSaveUnpaidInvoice(): bool
     {
-        return static::canAccess() && FinanceAccess::permits(UserPermission::SaveUnpaidInvoice);
+        // A past day's sale is collected at once, or it would later land in today's shift.
+        return static::canAccess() && FinanceAccess::permits(UserPermission::SaveUnpaidInvoice)
+            && ! $this->isBackdatedMode();
     }
 
     public function canIssueInvoice(): bool
@@ -190,6 +200,46 @@ class PointOfSale extends Page
     public function updatedCenterId(): void
     {
         $this->cart = [];
+        $this->useBackdatedShift = false;
+    }
+
+    public function updatedUseBackdatedShift(): void
+    {
+        // Entries carry their own date, so admissions are not sold into a past day.
+        if ($this->isBackdatedMode() && $this->activeTab === PosCatalog::ADMISSIONS) {
+            $this->activeTab = 'all';
+        }
+
+        if ($this->isBackdatedMode()) {
+            $this->admissionType = null;
+        }
+    }
+
+    /**
+     * The center's open backdated shift, for a user allowed to enter past
+     * days; null for everyone else.
+     */
+    public function getBackdatedShiftProperty(): ?CashShift
+    {
+        $centerId = $this->effectiveCenterId();
+
+        if (! $centerId || ! FinanceAccess::permits(UserPermission::OpenBackdatedShift)) {
+            return null;
+        }
+
+        return CashShift::openBackdatedShiftForCenter($centerId);
+    }
+
+    /** Selling into the backdated shift right now. */
+    public function isBackdatedMode(): bool
+    {
+        return $this->useBackdatedShift && $this->backdatedShift !== null;
+    }
+
+    /** The day sales are recorded on: the backdated shift's, else today. */
+    public function saleDay(): Carbon
+    {
+        return $this->isBackdatedMode() ? $this->backdatedShift->opened_at->copy()->startOfDay() : today();
     }
 
     /** The currently open cash shift for the selected center, if any. */
@@ -271,6 +321,10 @@ class PointOfSale extends Page
      */
     public function getTabsProperty(): array
     {
+        $fixed = $this->isBackdatedMode()
+            ? array_values(array_diff(PosCatalog::TABS, [PosCatalog::ADMISSIONS]))
+            : PosCatalog::TABS;
+
         $extra = $this->fullCatalog
             ->pluck('tab')
             ->filter(fn (?string $tab) => $tab !== null && ! in_array($tab, PosCatalog::TABS, true))
@@ -279,7 +333,7 @@ class PointOfSale extends Page
             ->values()
             ->all();
 
-        return [...PosCatalog::TABS, ...$extra];
+        return [...$fixed, ...$extra];
     }
 
     /**
@@ -289,7 +343,7 @@ class PointOfSale extends Page
      */
     public function getCatalogProperty(): Collection
     {
-        if ($this->activeTab === PosCatalog::ADMISSIONS) {
+        if ($this->activeTab === PosCatalog::ADMISSIONS && ! $this->isBackdatedMode()) {
             return $this->admissionCards();
         }
 
@@ -379,7 +433,7 @@ class PointOfSale extends Page
     /** Start registering an admission: it always belongs to a registered student. */
     public function startAdmission(int $type): void
     {
-        if (EntryType::tryFrom($type) === null) {
+        if (EntryType::tryFrom($type) === null || $this->isBackdatedMode()) {
             return;
         }
 
@@ -570,7 +624,7 @@ class PointOfSale extends Page
         ]);
     }
 
-    /** The selected student's entry today at this center, if any. */
+    /** The selected student's entry at this center on the sale day (today, or the backdated shift's day). */
     public function getTodayEntryProperty(): ?StudentEntry
     {
         $centerId = $this->effectiveCenterId();
@@ -579,7 +633,7 @@ class PointOfSale extends Page
             return null;
         }
 
-        return StudentEntry::todayFor($this->studentId, $centerId);
+        return StudentEntry::onDayFor($this->studentId, $centerId, $this->saleDay());
     }
 
     /** Shown when the cart needs an entry and the buyer has none today; the cashier may still continue. */
@@ -651,6 +705,15 @@ class PointOfSale extends Page
             return;
         }
 
+        // The backdated shift was closed (or the permission removed) since the
+        // manager chose it: stop rather than silently selling into today.
+        if ($this->useBackdatedShift && $this->backdatedShift === null) {
+            $this->useBackdatedShift = false;
+            $this->notifyDanger(__('pos.errors.backdated_shift_unavailable'));
+
+            return;
+        }
+
         if ($this->beneficiaryRule === PosCatalog::RULE_STUDENT && $this->studentId === null) {
             $this->beneficiaryType = 'student';
             $this->notifyDanger(__('pos.messages.student_only'));
@@ -704,6 +767,7 @@ class PointOfSale extends Page
                 collect: $collect,
                 userId: Auth::id(),
                 studentId: $this->studentId,
+                backdatedShift: $this->isBackdatedMode() ? $this->backdatedShift : null,
             );
         } catch (ValidationException $e) {
             $this->notifyDanger(collect($e->errors())->flatten()->first());

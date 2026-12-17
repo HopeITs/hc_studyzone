@@ -113,6 +113,7 @@ enum UserPermission: string
     case OpenShift = 'open_shift';
     case CloseShift = 'close_shift';
     case PrintShiftReport = 'print_shift_report';
+    case OpenBackdatedShift = 'open_backdated_shift';
 
     // Locked months
     case ViewLockedMonths = 'view_locked_months';
@@ -168,7 +169,7 @@ enum UserPermission: string
                 self::ViewInventory, self::CreateInventoryItem, self::EditInventoryItem, self::DeleteInventoryItem,
                 self::RecordInventoryPurchase, self::AdjustInventory, self::ImportInventory, self::ExportInventory,
             ],
-            'shifts' => [self::ViewShifts, self::OpenShift, self::CloseShift, self::PrintShiftReport],
+            'shifts' => [self::ViewShifts, self::OpenShift, self::CloseShift, self::PrintShiftReport, self::OpenBackdatedShift],
             'months' => [self::ViewLockedMonths, self::LockMonth, self::UnlockMonth],
             'reports' => [
                 self::ViewReports, self::ViewFinancialReport, self::PrintFinancialReport,
@@ -187,7 +188,7 @@ enum UserPermission: string
             self::ViewExpenses, self::CreateExpense, self::EditExpense, self::DeleteExpense, self::DownloadExpenseReceipt,
             self::ViewInventory, self::CreateInventoryItem, self::EditInventoryItem, self::DeleteInventoryItem,
             self::RecordInventoryPurchase, self::AdjustInventory, self::ImportInventory, self::ExportInventory,
-            self::ViewShifts, self::OpenShift, self::CloseShift, self::PrintShiftReport,
+            self::ViewShifts, self::OpenShift, self::CloseShift, self::PrintShiftReport, self::OpenBackdatedShift,
             self::ViewFinancialReport, self::PrintFinancialReport,
         ], true);
     }
@@ -249,6 +250,9 @@ enum UserPermission: string
             self::RecordInventoryPurchase, self::AdjustInventory, self::ImportInventory => [$ga, $center],
 
             self::OpenShift, self::CloseShift => [$ga, $center, $cashier],
+
+            // Entering a past day's sales is for managers, never a cashier by default.
+            self::OpenBackdatedShift => [$ga, $center],
 
             default => [$ga],
         };

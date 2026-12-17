@@ -45,7 +45,7 @@ final class PermissionMatrix
                     P::RecordInventoryPurchase, P::AdjustInventory, P::ImportInventory,
                 ]),
                 // A shift is opened (create) and closed (edit); it is never deleted.
-                'shifts' => self::module(['view' => P::ViewShifts, 'create' => P::OpenShift, 'edit' => P::CloseShift, 'export' => P::PrintShiftReport]),
+                'shifts' => self::module(['view' => P::ViewShifts, 'create' => P::OpenShift, 'edit' => P::CloseShift, 'export' => P::PrintShiftReport], [P::OpenBackdatedShift]),
                 // The report is only read; printing it is its export.
                 'financial_report' => self::module(['view' => P::ViewFinancialReport, 'export' => P::PrintFinancialReport]),
             ],
@@ -110,6 +110,7 @@ final class PermissionMatrix
             P::CreateEntry => [P::ViewStudents],
             P::DownloadStudentQr => [P::ViewStudentQr],
             P::ManageCityLinks => [P::EditCity],
+            P::OpenBackdatedShift => [P::OpenShift],
             default => [],
         }];
     }
