@@ -162,7 +162,9 @@ class EntryInvoiceService
         }
 
         $this->lockStudent($invoice->student_id);
-        $entry = StudentEntry::todayFor((string) $invoice->student_id, (int) $invoice->center_id, lock: true);
+        // A sale entered in a backdated shift belongs to that day's entry.
+        $day = $invoice->shift?->is_backdated ? $invoice->created_at : today();
+        $entry = StudentEntry::onDayFor((string) $invoice->student_id, (int) $invoice->center_id, $day, lock: true);
 
         if ($entry === null) {
             return;
@@ -180,7 +182,7 @@ class EntryInvoiceService
             ->whereHas('entry', fn ($query) => $query
                 ->where('student_id', $invoice->student_id)
                 ->where('center_id', $invoice->center_id)
-                ->whereDate('entry_time', today()))
+                ->whereDate('entry_time', $day))
             ->lockForUpdate()
             ->pluck('service_id')->map(fn ($id) => (int) $id)->all();
         $referenceColumns = [];

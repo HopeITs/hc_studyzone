@@ -3,7 +3,6 @@
 namespace App\Filament\Resources;
 
 use App\Enums\EntryPurpose;
-use App\Enums\EntryType;
 use App\Enums\Gender;
 use App\Enums\Religion;
 use App\Enums\Roles;
@@ -187,7 +186,7 @@ class EntryResource extends Resource
                     ->color(fn ($record): ?string => ($record->monthly_status ?? null) === \App\Support\MonthlySubscription::COVERED ? 'info' : null),
 
                 TextColumn::make('discount_reason')
-                    ->label(__('general.discount_reasons.field'))
+                    ->label(__('general.discount_reasons.column'))
                     ->state(fn (StudentEntry $record): ?string => $record->discountReasonLabel())
                     ->placeholder('—')
                     ->toggleable(),
@@ -344,12 +343,18 @@ class EntryResource extends Resource
                     ->columnSpan(1),
 
                 SelectFilter::make('discount_reason')
-                    ->label(__('general.discount_reasons.field'))
-                    ->options(fn (): array => DiscountReason::query()->orderBy('name')->pluck('name', 'id')->all()
+                    ->label(__('general.discount_reasons.column'))
+                    // Grouped by kind (reduced / free), «other» last.
+                    ->options(fn (): array => DiscountReason::query()->orderBy('id')->get()
+                        ->groupBy('kind')
+                        ->mapWithKeys(fn ($reasons, string $kind): array => [
+                            __('general.discount_reasons.kinds.'.$kind) => $reasons->pluck('name', 'id')->all(),
+                        ])
+                        ->all()
                         + [DiscountReasonField::OTHER => __('general.discount_reasons.other')])
                     ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
                         null, '' => $query,
-                        DiscountReasonField::OTHER => $query->where('entry_type', EntryType::DailyReduced())->whereNull('discount_reason_id'),
+                        DiscountReasonField::OTHER => $query->whereNull('discount_reason_id')->whereNotNull('discount_note'),
                         default => $query->where('discount_reason_id', (int) $data['value']),
                     })
                     ->columnSpan(1),

@@ -75,7 +75,7 @@ class ViewEntry extends ViewRecord
                             ->columnSpan(1),
 
                         TextInput::make('discount_reason_label')
-                            ->label(__('general.discount_reasons.field'))
+                            ->label(__('general.discount_reasons.column'))
                             ->visible(fn (): bool => $this->getRecord()->discountReasonLabel() !== null)
                             ->columnSpan(1),
                     ])

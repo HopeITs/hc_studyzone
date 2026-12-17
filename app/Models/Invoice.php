@@ -96,8 +96,12 @@ class Invoice extends Model
     /**
      * Collect the invoice: deduct stock, attach the open shift, mark Paid.
      * Throws ValidationException with a translated message on any business refusal.
+     *
+     * Without $shift the invoice joins the center's open shift for today.
+     * With a backdated $shift its stock movements carry the invoice's own
+     * (past) date, so stock history matches the day the goods left.
      */
-    public function markPaid(): void
+    public function markPaid(?CashShift $shift = null): void
     {
         if (LockedMonth::isLocked(now()) || LockedMonth::isLocked($this->created_at)) {
             throw ValidationException::withMessages([
@@ -105,7 +109,7 @@ class Invoice extends Model
             ]);
         }
 
-        DB::transaction(function (): void {
+        DB::transaction(function () use ($shift): void {
             /** @var self $invoice Fresh, locked row so two cashiers cannot collect twice. */
             $invoice = static::query()->lockForUpdate()->findOrFail($this->id);
 
@@ -148,12 +152,20 @@ class Invoice extends Model
                     'quantity' => -$line->quantity,
                     'invoice_id' => $invoice->id,
                     'note' => __('invoices.notes.sale', ['number' => $invoice->number]),
+                    ...($shift?->is_backdated ? ['created_at' => $invoice->created_at] : []),
                 ]);
             }
 
+            // Today's shift unless the caller names one (a backdated shift
+            // entering a past day's sales). Either must be open and this center's.
             $openShift = CashShift::query()
                 ->where('center_id', $invoice->center_id)
                 ->where('status', CashShiftStatus::Open->value)
+                ->when(
+                    $shift === null,
+                    fn ($query) => $query->where('is_backdated', false),
+                    fn ($query) => $query->whereKey($shift->id),
+                )
                 ->latest('id')
                 ->lockForUpdate()
                 ->first();

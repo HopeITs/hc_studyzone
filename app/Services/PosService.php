@@ -6,6 +6,8 @@ namespace App\Services;
 
 use App\Enums\Roles;
 use App\Enums\StockMovementType;
+use App\Enums\UserPermission;
+use App\Models\CashShift;
 use App\Models\InventoryItem;
 use App\Models\Invoice;
 use App\Models\LockedMonth;
@@ -26,6 +28,10 @@ class PosService
      * collecting it immediately. Everything runs in one transaction, so a
      * refused collection (e.g. insufficient stock) leaves no draft behind.
      *
+     * A $backdatedShift enters a past day's sale: the invoice takes that
+     * shift's day and is collected into it at once (it is never left unpaid,
+     * or it would later be collected into today's shift).
+     *
      * @param  array<int, array{inventory_item_id?: int|null, service_id?: int|null, quantity: int}>  $lines
      *
      * @throws ValidationException on any business refusal, with a translated message.
@@ -40,10 +46,17 @@ class PosService
         bool $collect,
         ?int $userId = null,
         ?string $studentId = null,
+        ?CashShift $backdatedShift = null,
     ): Invoice {
         $this->assertUserMayActForCenter($userId, $centerId);
 
-        if (LockedMonth::isLocked(now())) {
+        if ($backdatedShift !== null) {
+            $this->assertMayUseBackdatedShift($backdatedShift, $centerId, $userId, $collect);
+        }
+
+        $createdAt = $backdatedShift?->stamp();
+
+        if (LockedMonth::isLocked(now()) || ($createdAt !== null && LockedMonth::isLocked($createdAt))) {
             throw ValidationException::withMessages([
                 'pos' => __('pos.errors.month_locked'),
             ]);
@@ -88,6 +101,8 @@ class PosService
             $collect,
             $userId,
             $student,
+            $backdatedShift,
+            $createdAt,
         ): Invoice {
             $subtotal = 0;
 
@@ -107,6 +122,7 @@ class PosService
                 'discount' => $discount,
                 'total' => max(0, $subtotal - $discount),
                 'note' => $note,
+                ...($createdAt !== null ? ['created_at' => $createdAt] : []),
             ]);
 
             foreach ($priced as $line) {
@@ -123,7 +139,7 @@ class PosService
             if ($collect) {
                 // Throws on insufficient stock or a locked month and rolls
                 // the whole invoice back with it.
-                $invoice->markPaid();
+                $invoice->markPaid($backdatedShift);
             }
 
             return $invoice;
@@ -275,6 +291,37 @@ class PosService
             || ($user->role === Roles::CityAdmin() && ! FinanceAccess::canUseCenter($user, $centerId))) {
             throw ValidationException::withMessages([
                 'pos' => __('pos.errors.center_mismatch'),
+            ]);
+        }
+    }
+
+    /**
+     * A backdated shift takes only collected sales from a user allowed to
+     * enter past days, and only for its own center while it is open.
+     *
+     * @throws ValidationException
+     */
+    protected function assertMayUseBackdatedShift(CashShift $shift, int $centerId, ?int $userId, bool $collect): void
+    {
+        $user = $userId === null ? null : User::query()->find($userId);
+
+        if ($user === null || ! $user->hasPermission(UserPermission::OpenBackdatedShift)) {
+            throw ValidationException::withMessages([
+                'pos' => __('pos.errors.backdated_not_allowed'),
+            ]);
+        }
+
+        $shift->refresh();
+
+        if (! $shift->is_backdated || ! $shift->isOpen() || (int) $shift->center_id !== $centerId) {
+            throw ValidationException::withMessages([
+                'pos' => __('pos.errors.backdated_shift_unavailable'),
+            ]);
+        }
+
+        if (! $collect) {
+            throw ValidationException::withMessages([
+                'pos' => __('pos.errors.backdated_must_collect'),
             ]);
         }
     }

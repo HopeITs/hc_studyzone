@@ -29,13 +29,15 @@ function reducedVisit($test, $center, EntryType $type, string $date, array $reas
         'user_id' => $test->admin->id,
         'entry_type' => $type->value,
         'entry_time' => $date.' 10:00:00',
-        // A reduced visit gives a reason; the first one of the list by default.
-        ...($type === EntryType::DailyReduced ? ($reason ?: ['discount_reason_id' => DiscountReason::query()->value('id')]) : $reason),
+        // A reduced or free visit gives a reason; the first one of its kind by default.
+        ...(DiscountReason::kindFor($type->value) !== null && $reason === []
+            ? ['discount_reason_id' => DiscountReason::query()->where('kind', DiscountReason::kindFor($type->value))->orderBy('id')->value('id')]
+            : $reason),
     ]);
 }
 
 it('starts with the three discount reasons', function () {
-    expect(DiscountReason::query()->orderBy('name')->pluck('name')->all())
+    expect(DiscountReason::query()->where('kind', DiscountReason::KIND_REDUCED)->orderBy('name')->pluck('name')->all())
         ->toBe(collect(['دعم الشبيبة المسيحية', 'دعم من المركز', 'طلاب ملتزمين'])->sort()->values()->all());
 });
 
@@ -73,8 +75,8 @@ it('lets the general admin manage the reasons, and keeps a reason in use', funct
 
     $used->update(['is_active' => false]);
 
-    expect(DiscountReason::options())->not->toHaveKey($used->id)
-        ->and(DiscountReason::options($used->id))->toHaveKey($used->id);
+    expect(DiscountReason::options(DiscountReason::KIND_REDUCED))->not->toHaveKey($used->id)
+        ->and(DiscountReason::options(DiscountReason::KIND_REDUCED, $used->id))->toHaveKey($used->id);
 
     $this->actingAs(User::factory()->create(['role' => Roles::CenterAdmin()]));
 

@@ -103,12 +103,22 @@ return [
         'confirm_submit' => 'Continue without an entry',
     ],
 
+    'shift_switch' => [
+        'label' => 'Shift the sales go to',
+        'today' => "Today's shift",
+        'backdated' => ':day shift (backdated)',
+        'banner' => 'You are entering sales for :day. Every invoice collected here is recorded on that day.',
+    ],
+
     'errors' => [
         'daily_service_quantity' => 'A daily service is recorded once with a quantity of one.',
         'entry_has_sales' => 'This entry has paid sales. Cancel the linked invoices before deleting it or changing its date or center.',
         'already_on_entry' => '":service" is already on the student\'s entry today — nothing was done.',
         'entry_service_from_pos' => 'This service was paid at the point of sale — cancel its invoice there to change it.',
         'month_locked' => 'This month is locked for accounting; no sales or hand-outs are allowed in it.',
+        'backdated_not_allowed' => 'You are not allowed to enter sales for a past day.',
+        'backdated_shift_unavailable' => 'The backdated shift is no longer open. The invoice was not recorded.',
+        'backdated_must_collect' => "A past day's sales are collected at once, never saved unpaid.",
         'empty_lines' => 'The operation cannot be completed without any lines.',
         'invalid_line' => 'One of the lines is invalid — each line must reference exactly one item or service.',
         'invalid_quantity' => 'The quantity must be at least 1 on every line.',

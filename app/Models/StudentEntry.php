@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Enums\EntryType;
 use App\Enums\InvoiceStatus;
 use App\Traits\ActivityLog;
 use Illuminate\Database\Eloquent\Concerns\HasVersion4Uuids as HasUuids;
@@ -41,15 +40,23 @@ class StudentEntry extends Model
         return $this->belongsTo(DiscountReason::class);
     }
 
-    /** Why a reduced daily entry is reduced: its reason, or «other: note». */
+    /**
+     * Why a reduced daily or free entry is reduced or free: its reason, or
+     * «other: note». Free entries recorded before the reasons have none.
+     */
     public function discountReasonLabel(): ?string
     {
-        if ((int) $this->entry_type !== EntryType::DailyReduced()) {
+        if (DiscountReason::kindFor($this->entry_type) === null) {
             return null;
         }
 
-        return $this->discountReason?->name
-            ?? __('general.discount_reasons.other_with_note', ['note' => (string) $this->discount_note]);
+        if ($this->discountReason !== null) {
+            return $this->discountReason->name;
+        }
+
+        return $this->discount_note === null
+            ? null
+            : __('general.discount_reasons.other_with_note', ['note' => $this->discount_note]);
     }
 
     protected static function booted(): void
@@ -92,10 +99,16 @@ class StudentEntry extends Model
     /** The student's entry today at a center (latest, if several). */
     public static function todayFor(string $studentId, int $centerId, bool $lock = false): ?self
     {
+        return static::onDayFor($studentId, $centerId, today(), $lock);
+    }
+
+    /** The student's entry at this center on the given day, if any. */
+    public static function onDayFor(string $studentId, int $centerId, \DateTimeInterface|string $day, bool $lock = false): ?self
+    {
         return static::query()
             ->where('student_id', $studentId)
             ->where('center_id', $centerId)
-            ->whereDate('entry_time', today())
+            ->whereDate('entry_time', $day)
             ->latest('entry_time')
             ->when($lock, fn ($query) => $query->lockForUpdate())
             ->first();
