@@ -26,7 +26,7 @@ class PurchasedDrinksRelationManager extends RelationManager
         return $table
             ->modifyQueryUsing(fn (Builder $query): Builder => $query
                 ->whereNotNull('inventory_item_id')
-                ->whereHas('inventoryItem', fn (Builder $item): Builder => $item->where('category', EntryInvoiceService::DRINK_CATEGORY))
+                ->whereHas('inventoryItem', fn (Builder $item): Builder => $item->whereIn('category', EntryInvoiceService::DRINK_CATEGORIES))
                 ->whereHas('invoice', fn (Builder $invoice): Builder => $invoice->where('status', InvoiceStatus::Paid->value)))
             ->columns([
                 TextColumn::make('inventoryItem.name')->label(__('inventory.fields.name')),

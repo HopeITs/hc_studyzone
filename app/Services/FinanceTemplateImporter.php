@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Enums\ExpenseType;
+use App\Enums\InventoryCategory;
 use App\Enums\InventoryUnit;
 use App\Enums\InvoiceStatus;
 use App\Enums\StockMovementType;
@@ -222,6 +223,16 @@ class FinanceTemplateImporter
                 return null;
             }
 
+            $categoryEnum = InventoryCategory::fromName($category !== null ? (string) $category : null);
+
+            if ($categoryEnum === null) {
+                $this->errors[] = $category === null
+                    ? "سطر {$row['row']}: التصنيف فارغ — اختر تصنيفاً من القائمة المنسدلة."
+                    : "سطر {$row['row']}: التصنيف \"{$category}\" غير موجود في القائمة — اختر واحداً من: ".implode('، ', InventoryCategory::values()).'.';
+
+                return null;
+            }
+
             $unitEnum = self::UNITS[trim((string) $unit)] ?? null;
 
             if ($unit !== null && $unitEnum === null) {
@@ -232,7 +243,7 @@ class FinanceTemplateImporter
 
             return [
                 'name' => $this->normalizeName($name),
-                'category' => $category !== null ? (string) $category : null,
+                'category' => $categoryEnum->value,
                 'unit' => $unitEnum ?? InventoryUnit::default(),
                 'purchase_cost' => $this->toInt($purchaseCost, $row['row'], 'سعر الشراء'),
                 'sale_price' => $this->toInt($salePrice, $row['row'], 'سعر البيع'),

@@ -17,14 +17,14 @@ class InventoryItemSeeder extends Seeder
     public function run(): void
     {
         $items = [
-            ['name' => 'مياه معدنية صغيرة', 'category' => 'مشروبات', 'unit' => 'piece', 'purchase_cost' => 0, 'sale_price' => 0, 'min_stock_threshold' => 24],
-            ['name' => 'عصير علبة', 'category' => 'مشروبات', 'unit' => 'piece', 'purchase_cost' => 0, 'sale_price' => 0, 'min_stock_threshold' => 12],
+            ['name' => 'مياه معدنية صغيرة', 'category' => 'مشروبات باردة', 'unit' => 'piece', 'purchase_cost' => 0, 'sale_price' => 0, 'min_stock_threshold' => 24],
+            ['name' => 'عصير علبة', 'category' => 'مشروبات باردة', 'unit' => 'piece', 'purchase_cost' => 0, 'sale_price' => 0, 'min_stock_threshold' => 12],
             ['name' => 'قهوة سادة (كوب)', 'category' => 'مشروبات ساخنة', 'unit' => 'piece', 'purchase_cost' => 0, 'sale_price' => 0, 'min_stock_threshold' => 0],
             ['name' => 'شاي (كوب)', 'category' => 'مشروبات ساخنة', 'unit' => 'piece', 'purchase_cost' => 0, 'sale_price' => 0, 'min_stock_threshold' => 0],
             ['name' => 'نسكافيه (كوب)', 'category' => 'مشروبات ساخنة', 'unit' => 'piece', 'purchase_cost' => 0, 'sale_price' => 0, 'min_stock_threshold' => 0],
-            ['name' => 'بسكويت', 'category' => 'سناكس', 'unit' => 'piece', 'purchase_cost' => 0, 'sale_price' => 0, 'min_stock_threshold' => 12],
-            ['name' => 'شيبس', 'category' => 'سناكس', 'unit' => 'piece', 'purchase_cost' => 0, 'sale_price' => 0, 'min_stock_threshold' => 12],
-            ['name' => 'شوكولا', 'category' => 'سناكس', 'unit' => 'piece', 'purchase_cost' => 0, 'sale_price' => 0, 'min_stock_threshold' => 12],
+            ['name' => 'بسكويت', 'category' => 'مأكولات', 'unit' => 'piece', 'purchase_cost' => 0, 'sale_price' => 0, 'min_stock_threshold' => 12],
+            ['name' => 'شيبس', 'category' => 'مأكولات', 'unit' => 'piece', 'purchase_cost' => 0, 'sale_price' => 0, 'min_stock_threshold' => 12],
+            ['name' => 'شوكولا', 'category' => 'مأكولات', 'unit' => 'piece', 'purchase_cost' => 0, 'sale_price' => 0, 'min_stock_threshold' => 12],
         ];
 
         Center::query()->where('is_active', true)->get()->each(function (Center $center) use ($items) {

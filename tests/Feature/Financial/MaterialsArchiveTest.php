@@ -40,12 +40,18 @@ function maInvoice(Center $center, int $total, array $attrs = []): Invoice
 
 function maItem(Center $center, string $name, ?string $category, string $unit = 'piece'): InventoryItem
 {
-    return InventoryItem::factory()->create([
+    $item = InventoryItem::factory()->create([
         'center_id' => $center->id,
         'name' => $name,
-        'category' => $category,
+        'category' => null,
         'unit' => $unit,
     ]);
+
+    // Old category names stay readable in the archive even though the model
+    // now only accepts the fixed list, so they are written to the table.
+    DB::table('inventory_items')->where('id', $item->id)->update(['category' => $category]);
+
+    return $item->refresh();
 }
 
 function maLine(Invoice $invoice, InventoryItem $item, int $quantity, int $price): InvoiceItem
