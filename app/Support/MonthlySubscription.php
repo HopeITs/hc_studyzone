@@ -6,6 +6,7 @@ namespace App\Support;
 
 use App\Enums\EntryType;
 use App\Models\AdmissionPrice;
+use App\Models\CenterClosure;
 use App\Models\LockedMonth;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -25,7 +26,8 @@ class MonthlySubscription
      * Re-derive charged/covered for all monthly visits of a student in one
      * center, e.g. after a visit was added, moved or deleted. A subscription
      * starts on the visit that pays it and runs one month (Nov 15 → Dec 14);
-     * the next visit after that pays a new one. Visits recorded before
+     * the next visit after that pays a new one. Days the center is closed in
+     * that month lengthen it by as many days. Visits recorded before
      * subscriptions were tracked (status NULL) are left as they are, but
      * still open a period, since their payment date is unknown.
      */
@@ -44,6 +46,7 @@ class MonthlySubscription
         }
 
         $registered = static::registeredPeriods($studentId, $centerId);
+        $closures = CenterClosure::rangesFor($centerId);
         $coveredUntil = null;
 
         foreach ($rows as $row) {
@@ -57,7 +60,7 @@ class MonthlySubscription
                 $pays = $coveredUntil === null || $day->gt($coveredUntil);
 
                 if ($pays) {
-                    $coveredUntil = static::coveredUntil($day);
+                    $coveredUntil = CenterClosure::extend($closures, $day, static::coveredUntil($day));
                 }
             }
 
@@ -93,7 +96,8 @@ class MonthlySubscription
 
     /**
      * Periods of the subscriptions registered for a student that are valid
-     * in a center: those paid in any center of its city.
+     * in a center: those paid in any center of its city, each lengthened by
+     * the days the center it was paid in was closed during it.
      *
      * @return list<array{0: string, 1: string}> [first day, last day]
      */
@@ -114,8 +118,11 @@ class MonthlySubscription
                 fn ($query) => $query->where('centers.city_id', $cityId),
             )
             ->orderBy('student_subscriptions.starts_on')
-            ->get(['student_subscriptions.starts_on', 'student_subscriptions.ends_on'])
-            ->map(fn (object $period): array => [substr((string) $period->starts_on, 0, 10), substr((string) $period->ends_on, 0, 10)])
+            ->get(['student_subscriptions.center_id', 'student_subscriptions.starts_on', 'student_subscriptions.ends_on'])
+            ->map(fn (object $period): array => [
+                substr((string) $period->starts_on, 0, 10),
+                static::lastDay((int) $period->center_id, Carbon::parse($period->starts_on), Carbon::parse($period->ends_on))->toDateString(),
+            ])
             ->all();
     }
 
@@ -129,6 +136,15 @@ class MonthlySubscription
         }
 
         return false;
+    }
+
+    /**
+     * The last day a subscription paid in a center covers once the days the
+     * center is closed during it are added.
+     */
+    public static function lastDay(int $centerId, Carbon $start, Carbon $end): Carbon
+    {
+        return CenterClosure::extend(CenterClosure::rangesFor($centerId), $start->copy()->startOfDay(), $end->copy()->startOfDay());
     }
 
     /** Last day covered by a subscription paid on $day. */
