@@ -14,22 +14,27 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
  * Moves existing items onto the fixed category list, from the reviewed Excel
  * file (one sheet per category; columns: item id, name, center, state, old
  * category, final category, optional correction). Checks only by default;
- * --apply saves. An item whose name no longer matches the file is skipped,
+ * --apply saves. Without a file argument it reads the reviewed file kept in
+ * database/data. An item whose name no longer matches the file is skipped,
  * so a file made from another database never touches the wrong item.
  */
 class ApplyInventoryCategories extends Command
 {
     protected $signature = 'inventory:apply-categories
-        {file : ملف الاكسل النهائي لتوزيع المواد على التصنيفات}
+        {file? : ملف الاكسل لتوزيع المواد على التصنيفات (بدونه يُستخدم الملف المعتمد في المشروع)}
         {--apply : حفظ التغييرات (بدونه يُعرض الفحص فقط)}';
 
     protected $description = 'نقل المواد الموجودة إلى قائمة التصنيفات الثابتة من ملف المراجعة';
 
     private const ID_HEADER = 'رقم المادة';
 
+    /** The reviewed distribution of December 2026, kept in the project. */
+    public const DEFAULT_FILE = 'data/inventory-categories.xlsx';
+
     public function handle(): int
     {
-        $file = (string) $this->argument('file');
+        $file = (string) ($this->argument('file') ?? database_path(self::DEFAULT_FILE));
+        $this->line("الملف: {$file}");
 
         if (! is_file($file)) {
             $this->error("الملف غير موجود: {$file}");

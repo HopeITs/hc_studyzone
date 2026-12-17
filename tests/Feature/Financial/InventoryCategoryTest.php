@@ -1,5 +1,6 @@
 <?php
 
+use App\Console\Commands\ApplyInventoryCategories;
 use App\Enums\InventoryCategory;
 use App\Enums\Roles;
 use App\Filament\Resources\InventoryItemResource\Pages\CreateInventoryItem;
@@ -263,4 +264,20 @@ it('saves nothing when a correction is not on the list or an item sits in two ca
 
     expect($noodles->refresh()->category)->toBe('بوفيه')
         ->and($tea->refresh()->category)->toBe('كاسة');
+});
+
+it('keeps the reviewed distribution in the project, every item on the list once', function () {
+    $command = new ApplyInventoryCategories;
+    [$targets, $errors] = (new ReflectionMethod($command, 'readFile'))
+        ->invoke($command, database_path(ApplyInventoryCategories::DEFAULT_FILE));
+
+    expect($errors)->toBe([])
+        ->and($targets)->toHaveCount(1125);
+});
+
+it('reads the reviewed file kept in the project when no file is given', function () {
+    $this->artisan('inventory:apply-categories')
+        ->expectsOutputToContain(ApplyInventoryCategories::DEFAULT_FILE)
+        ->expectsOutputToContain('غير موجودة في قاعدة البيانات')
+        ->assertFailed();
 });
