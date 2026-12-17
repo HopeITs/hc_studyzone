@@ -144,6 +144,7 @@ class CenterClosureResource extends Resource
     {
         return $table
             ->description(__('general.center_closures.help'))
+            ->pluralModelLabel(__('general.center_closures.plural'))
             ->defaultSort('starts_on', 'desc')
             ->columns([
                 TextColumn::make('reason')

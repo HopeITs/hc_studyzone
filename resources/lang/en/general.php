@@ -55,6 +55,7 @@ return [
     'center_closures' => [
         'title' => 'Center closures',
         'single' => 'Center closure',
+        'plural' => 'recorded closures',
         'help' => 'Record the days one or more centers are closed (a long holiday, say). Every monthly subscription the closure falls in is lengthened by the closed days; amounts paid do not change.',
         'reason' => 'Reason',
         'reason_placeholder' => 'Christmas and New Year holiday',
