@@ -9,6 +9,7 @@ use App\Support\MonthlySubscription;
 use App\Traits\ActivityLog;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -46,6 +47,18 @@ class StudentSubscription extends Model
         return $this->belongsTo(User::class);
     }
 
+    /** The last day it covers, with the days its center was closed during it added. */
+    public function effectiveEndsOn(): Carbon
+    {
+        return MonthlySubscription::lastDay((int) $this->center_id, $this->starts_on, $this->ends_on);
+    }
+
+    /** The days added to it for its center being closed. */
+    public function closureDays(): int
+    {
+        return (int) $this->ends_on->diffInDays($this->effectiveEndsOn());
+    }
+
     /** scheduled | active | expired, relative to today. */
     public function status(): string
     {
@@ -53,7 +66,7 @@ class StudentSubscription extends Model
             return 'scheduled';
         }
 
-        return $this->ends_on->isBefore(today()) ? 'expired' : 'active';
+        return $this->effectiveEndsOn()->isBefore(today()) ? 'expired' : 'active';
     }
 
     /** Its income sits in the month it starts in; a locked month keeps its numbers. */

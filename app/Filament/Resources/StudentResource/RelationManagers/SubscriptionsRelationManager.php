@@ -299,7 +299,11 @@ class SubscriptionsRelationManager extends RelationManager
                     ->sortable(),
                 TextColumn::make('ends_on')
                     ->label(__('general.subscriptions.ends_on'))
-                    ->date('Y-m-d')
+                    // The end with the days its center was closed added.
+                    ->state(fn (StudentSubscription $record): string => $record->effectiveEndsOn()->toDateString())
+                    ->description(fn (StudentSubscription $record): ?string => ($days = $record->closureDays()) > 0
+                        ? __('general.subscriptions.closure_days', ['days' => $days])
+                        : null)
                     ->sortable(),
                 TextColumn::make('status')
                     ->label(__('general.subscriptions.status'))
