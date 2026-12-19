@@ -144,6 +144,13 @@ class CashShiftResource extends Resource
                                 ? $record->computed_cash_income
                                 : $record->cash_income)
                             ->formatStateUsing(fn ($state) => number_format($state).' SYP')
+                            ->helperText(fn (CashShift $record): ?string => $record->isOpen()
+                                ? __('finance.labels.cash_income_breakdown', [
+                                    'invoices' => number_format($record->computed_invoice_income),
+                                    'admission' => number_format($record->computed_admission_fees),
+                                    'subscriptions' => number_format($record->computed_subscription_income),
+                                ])
+                                : null)
                             ->color('success'),
 
                         TextEntry::make('expenses_total')
@@ -330,11 +337,29 @@ class CashShiftResource extends Resource
             ->color('danger')
             ->visible(fn (CashShift $record) => $record->isOpen() && FinanceAccess::permits(UserPermission::CloseShift))
             ->fillForm(fn (CashShift $record) => [
+                'computed_invoice_income' => number_format($record->computed_invoice_income).' SYP',
+                'computed_admission_fees' => number_format($record->computed_admission_fees).' SYP',
+                'computed_subscription_income' => number_format($record->computed_subscription_income).' SYP',
                 'computed_cash_income' => number_format($record->computed_cash_income).' SYP',
                 'computed_expenses' => number_format($record->computed_expenses).' SYP',
                 'expected_cash' => number_format($record->expected_cash).' SYP',
             ])
             ->schema([
+                TextInput::make('computed_invoice_income')
+                    ->label(__('finance.labels.invoice_income'))
+                    ->disabled()
+                    ->dehydrated(false),
+
+                TextInput::make('computed_admission_fees')
+                    ->label(__('finance.labels.admission_fees'))
+                    ->disabled()
+                    ->dehydrated(false),
+
+                TextInput::make('computed_subscription_income')
+                    ->label(__('finance.labels.subscription_income'))
+                    ->disabled()
+                    ->dehydrated(false),
+
                 TextInput::make('computed_cash_income')
                     ->label(__('finance.labels.cash_income'))
                     ->disabled()
