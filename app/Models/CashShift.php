@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Enums\CashShiftStatus;
 use App\Enums\InvoiceStatus;
+use App\Support\MonthlySubscription;
 use App\Traits\ActivityLog;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -55,14 +56,83 @@ class CashShift extends Model
         return $this->hasMany(Expense::class, 'shift_id');
     }
 
-    /** Paid invoices only — cancelled/unpaid money never entered the drawer. */
+    /**
+     * Everything the drawer took in: paid invoices plus the entry fees
+     * collected at the door, which live on the entries, not on invoices.
+     */
     protected function computedCashIncome(): Attribute
     {
         return Attribute::make(
-            get: fn () => (int) $this->invoices()
+            get: fn (): int => $this->computed_invoice_income + $this->computed_admission_fees,
+        );
+    }
+
+    /** Paid invoices only — cancelled/unpaid money never entered the drawer. */
+    protected function computedInvoiceIncome(): Attribute
+    {
+        return Attribute::make(
+            get: fn (): int => (int) $this->invoices()
                 ->where('status', InvoiceStatus::Paid->value)
                 ->sum('total'),
         );
+    }
+
+    /**
+     * Entry fees of the shift's center during the shift: daily fees, and
+     * monthly fees only where the visit charged the subscription (the same
+     * rule the financial report uses). Covered and free visits carry none.
+     */
+    protected function computedAdmissionFees(): Attribute
+    {
+        return Attribute::make(
+            get: function (): int {
+                [$from, $to, $fromInclusive] = $this->admissionWindow();
+
+                $row = DB::table('student_entries')
+                    ->where('center_id', $this->center_id)
+                    ->where('entry_time', $fromInclusive ? '>=' : '>', $from)
+                    ->where('entry_time', '<=', $to)
+                    ->selectRaw(
+                        'COALESCE(SUM(COALESCE(daily_admission_fee, 0)), 0) AS daily_fees,'
+                        .' COALESCE(SUM(CASE WHEN monthly_status = ? THEN COALESCE(monthly_admission_fee, 0) ELSE 0 END), 0) AS monthly_fees',
+                        [MonthlySubscription::CHARGED],
+                    )
+                    ->first();
+
+                return (int) $row->daily_fees + (int) $row->monthly_fees;
+            },
+        );
+    }
+
+    /**
+     * The entry times whose fees belong to this shift.
+     *
+     * It starts at the beginning of the shift's day, so visits taken before
+     * the drawer was opened still count, unless an earlier shift of the
+     * center closed that same day: then it starts right after that close.
+     * It ends when the shift closed; while open, at the end of today (or of
+     * its own day for a backdated shift).
+     *
+     * @return array{0: Carbon, 1: Carbon, 2: bool} [from, to, whether "from" itself is included]
+     */
+    public function admissionWindow(): array
+    {
+        $dayStart = $this->opened_at->copy()->startOfDay();
+
+        $previousClose = static::query()
+            ->where('center_id', $this->center_id)
+            ->whereKeyNot($this->getKey())
+            ->whereNotNull('closed_at')
+            ->where('closed_at', '>=', $dayStart)
+            ->where('closed_at', '<=', $this->opened_at)
+            ->max('closed_at');
+
+        $to = $this->closed_at?->copy()
+            ?? ($this->is_backdated ? $this->opened_at->copy()->endOfDay() : now()->endOfDay());
+
+        return $previousClose !== null
+            ? [Carbon::parse($previousClose), $to, false]
+            : [$dayStart, $to, true];
     }
 
     protected function computedExpenses(): Attribute
@@ -209,6 +279,10 @@ class CashShift extends Model
                 ]);
             }
 
+            // Fix the closing time first, so the entry fees counted stop at
+            // the close and later visits go to the next shift.
+            $shift->closed_at = $shift->stamp();
+
             $cashIncome = $shift->computed_cash_income;
             $expensesTotal = $shift->computed_expenses;
             $expectedCash = $shift->opening_cash + $cashIncome - $expensesTotal;
@@ -226,7 +300,7 @@ class CashShift extends Model
                 'counted_cash' => $countedCash,
                 'difference' => $difference,
                 'closing_note' => $note,
-                'closed_at' => $shift->stamp(),
+                'closed_at' => $shift->closed_at,
                 'status' => CashShiftStatus::Closed,
             ])->save();
 
