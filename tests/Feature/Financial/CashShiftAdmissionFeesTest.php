@@ -129,6 +129,59 @@ it('keeps counting while a shift stays open over several days', function () {
     expect($shift->fresh()->computed_admission_fees)->toBe(200);
 });
 
+it('counts entry-service invoices made while no shift was open, once', function () {
+    $entry = sfEntry($this, '2026-12-18 08:50:00', EntryType::Free, []);
+
+    // Internet added on the entry screen before the drawer was opened.
+    $early = Invoice::factory()->paid()->create([
+        'center_id' => $this->center->id,
+        'user_id' => $this->manager->id,
+        'entry_id' => $entry->id,
+        'shift_id' => null,
+        'total' => 50,
+    ]);
+    DB::table('invoices')->where('id', $early->id)->update(['created_at' => '2026-12-18 08:55:00']);
+
+    // An unlinked invoice that is not an entry invoice, and one of another day, stay out.
+    Invoice::factory()->paid()->create(['center_id' => $this->center->id, 'user_id' => $this->manager->id, 'shift_id' => null, 'total' => 999]);
+    $old = Invoice::factory()->paid()->create([
+        'center_id' => $this->center->id,
+        'user_id' => $this->manager->id,
+        'entry_id' => $entry->id,
+        'shift_id' => null,
+        'total' => 777,
+    ]);
+    DB::table('invoices')->where('id', $old->id)->update(['created_at' => '2026-12-17 12:00:00']);
+
+    $shift = sfShift($this->center, $this->manager, '2026-12-18 09:35:00');
+
+    expect($shift->fresh()->computed_invoice_income)->toBe(50);
+});
+
+it('adds the monthly subscriptions registered during the shift', function () {
+    $shift = sfShift($this->center, $this->manager, '2026-12-18 09:35:00');
+    $other = testCenter();
+
+    foreach ([
+        [$this->center->id, 1500, '2026-12-18 10:00:00'],
+        [$this->center->id, 2000, '2026-12-17 10:00:00'],
+        [$other->id, 1500, '2026-12-18 10:00:00'],
+    ] as [$centerId, $amount, $at]) {
+        DB::table('student_subscriptions')->insert([
+            'student_id' => $this->student->id,
+            'center_id' => $centerId,
+            'amount' => $amount,
+            'starts_on' => '2026-12-18',
+            'ends_on' => '2027-01-17',
+            'created_at' => $at,
+            'updated_at' => $at,
+        ]);
+    }
+
+    expect($shift->fresh()->computed_subscription_income)->toBe(1500)
+        ->and($shift->fresh()->computed_cash_income)->toBe(1500);
+});
+
 it('snapshots the entry fees on close and stops at the closing time', function () {
     $shift = CashShift::open($this->center->id, $this->manager->id, 0);
 

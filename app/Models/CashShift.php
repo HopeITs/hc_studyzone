@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class CashShift extends Model
@@ -57,23 +58,68 @@ class CashShift extends Model
     }
 
     /**
-     * Everything the drawer took in: paid invoices plus the entry fees
-     * collected at the door, which live on the entries, not on invoices.
+     * Everything the drawer took in while the shift was open: paid invoices,
+     * the entry fees collected at the door, and the monthly subscriptions
+     * registered — the last two live on their own rows, not on invoices.
      */
     protected function computedCashIncome(): Attribute
     {
         return Attribute::make(
-            get: fn (): int => $this->computed_invoice_income + $this->computed_admission_fees,
+            get: fn (): int => $this->computed_invoice_income
+                + $this->computed_admission_fees
+                + $this->computed_subscription_income,
         );
     }
 
-    /** Paid invoices only — cancelled/unpaid money never entered the drawer. */
+    /**
+     * Paid invoices only — cancelled/unpaid money never entered the drawer.
+     *
+     * Besides the shift's own invoices, it takes the paid entry invoices
+     * (services added on the entry screens: internet, drawing room,
+     * printing…) that were made while no shift was open, so they have no
+     * shift: they count in the shift whose time covers them.
+     */
     protected function computedInvoiceIncome(): Attribute
     {
         return Attribute::make(
-            get: fn (): int => (int) $this->invoices()
-                ->where('status', InvoiceStatus::Paid->value)
-                ->sum('total'),
+            get: function (): int {
+                [$from, $to, $fromInclusive] = $this->admissionWindow();
+
+                $linked = (int) $this->invoices()
+                    ->where('status', InvoiceStatus::Paid->value)
+                    ->sum('total');
+
+                $unlinkedEntryInvoices = (int) Invoice::query()
+                    ->where('center_id', $this->center_id)
+                    ->whereNull('shift_id')
+                    ->whereNotNull('entry_id')
+                    ->where('status', InvoiceStatus::Paid->value)
+                    ->where('created_at', $fromInclusive ? '>=' : '>', $from)
+                    ->where('created_at', '<=', $to)
+                    ->sum('total');
+
+                return $linked + $unlinkedEntryInvoices;
+            },
+        );
+    }
+
+    /** Monthly subscriptions registered for the shift's center while it was open. */
+    protected function computedSubscriptionIncome(): Attribute
+    {
+        return Attribute::make(
+            get: function (): int {
+                if (! Schema::hasTable('student_subscriptions')) {
+                    return 0;
+                }
+
+                [$from, $to, $fromInclusive] = $this->admissionWindow();
+
+                return (int) DB::table('student_subscriptions')
+                    ->where('center_id', $this->center_id)
+                    ->where('created_at', $fromInclusive ? '>=' : '>', $from)
+                    ->where('created_at', '<=', $to)
+                    ->sum('amount');
+            },
         );
     }
 
@@ -105,7 +151,8 @@ class CashShift extends Model
     }
 
     /**
-     * The entry times whose fees belong to this shift.
+     * The time span whose entry fees, unlinked entry invoices and registered
+     * subscriptions belong to this shift.
      *
      * It starts at the beginning of the shift's day, so visits taken before
      * the drawer was opened still count, unless an earlier shift of the
