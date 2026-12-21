@@ -103,7 +103,12 @@ class CashShift extends Model
         );
     }
 
-    /** Monthly subscriptions registered for the shift's center while it was open. */
+    /**
+     * Monthly subscriptions registered for the shift's center while it was
+     * open. A subscription is paid on its start day, so one that started
+     * before the shift's day is an old payment entered late: its money never
+     * entered this drawer.
+     */
     protected function computedSubscriptionIncome(): Attribute
     {
         return Attribute::make(
@@ -118,6 +123,7 @@ class CashShift extends Model
                     ->where('center_id', $this->center_id)
                     ->where('created_at', $fromInclusive ? '>=' : '>', $from)
                     ->where('created_at', '<=', $to)
+                    ->whereDate('starts_on', '>=', $this->opened_at->toDateString())
                     ->sum('amount');
             },
         );
