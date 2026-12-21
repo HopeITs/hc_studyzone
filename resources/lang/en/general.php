@@ -884,6 +884,13 @@ return [
         'initial_price_help' => 'This price will be assigned to all centers by default - please enter the price in the new currency',
     ],
     'services_module' => [
+        'start_date_help' => 'With a later date, the current price stays in force until that day.',
+        'price_status' => [
+            'inactive' => 'Inactive',
+            'scheduled' => 'Scheduled',
+            'active' => 'Active',
+            'expired' => 'Ended',
+        ],
         'services' => 'Services',
         'service' => 'Service',
         'service_prices' => 'Service Prices',

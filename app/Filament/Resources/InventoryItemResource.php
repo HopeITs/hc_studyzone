@@ -12,6 +12,7 @@ use App\Filament\Resources\InventoryItemResource\Pages\EditInventoryItem;
 use App\Filament\Resources\InventoryItemResource\Pages\ListInventoryItems;
 use App\Filament\Resources\InventoryItemResource\RelationManagers\MovementsRelationManager;
 use App\Models\InventoryItem;
+use App\Models\Service;
 use App\Support\FinanceAccess;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -40,6 +41,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rules\Unique;
 use Illuminate\Validation\ValidationException;
 
 class InventoryItemResource extends Resource
@@ -143,6 +145,21 @@ class InventoryItemResource extends Resource
                             ->options(InventoryCategory::options())
                             ->in(InventoryCategory::values())
                             ->required(),
+
+                        // Stationery sold as a service: each sale of it takes from this item.
+                        Select::make('service_id')
+                            ->label(__('inventory.fields.service'))
+                            ->helperText(__('inventory.helpers.service'))
+                            ->options(fn (): array => Service::query()
+                                ->where('is_active', true)
+                                ->where('reference_column_name', 'stationary')
+                                ->orderBy('name')
+                                ->pluck('name', 'id')
+                                ->all())
+                            ->searchable()
+                            ->unique(modifyRuleUsing: fn (Unique $rule, Get $get, ?InventoryItem $record): Unique => $rule
+                                ->where('center_id', $record?->center_id ?? $get('center_id') ?? Auth::user()->center_id))
+                            ->validationMessages(['unique' => __('inventory.validation.service_taken')]),
 
                         Select::make('center_id')
                             ->label(__('inventory.fields.center'))

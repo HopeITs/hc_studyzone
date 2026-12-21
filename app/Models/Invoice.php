@@ -9,6 +9,7 @@ use App\Enums\InvoiceStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\StockMovementType;
 use App\Services\EntryInvoiceService;
+use App\Support\PosCatalog;
 use App\Traits\ActivityLog;
 use App\Traits\GuardsLockedMonth;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -119,24 +120,44 @@ class Invoice extends Model
                 ]);
             }
 
-            $lines = $invoice->items()->whereNotNull('inventory_item_id')->with('inventoryItem')->get();
+            $lines = $invoice->items()->get();
 
-            if ($lines->isNotEmpty()) {
-                // Lock the item rows as a per-item mutex, so two concurrent
-                // collections cannot both pass the availability check below.
-                InventoryItem::query()
-                    ->whereIn('id', $lines->pluck('inventory_item_id'))
-                    ->lockForUpdate()
-                    ->get();
+            // Also covers invoices saved unpaid before a service became student-only.
+            if ($invoice->student_id === null) {
+                PosCatalog::assertNoStudentOnlyServices(
+                    $lines->pluck('service_id')->all(),
+                    'invoice',
+                    'invoices.errors.student_required',
+                );
             }
 
-            foreach ($lines as $line) {
-                $available = (int) $line->inventoryItem->current_stock;
+            $linkedItems = InventoryItem::idsForServices((int) $invoice->center_id, $lines->pluck('service_id')->all());
 
-                if ($line->quantity > $available) {
+            foreach ($lines as $line) {
+                if ($line->service_id !== null && isset($linkedItems[$line->service_id])) {
+                    $line->update(['stock_item_id' => $linkedItems[$line->service_id]]);
+                }
+            }
+
+            $lines = $lines->filter(fn (InvoiceItem $line): bool => $line->stockItemId() !== null);
+
+            // Lock the item rows as a per-item mutex, so two concurrent
+            // collections cannot both pass the availability check below.
+            $items = InventoryItem::query()
+                ->whereIn('id', $lines->map(fn (InvoiceItem $line): ?int => $line->stockItemId())->unique()->all())
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            // One item may be on several lines: check what they take together.
+            foreach ($lines->groupBy(fn (InvoiceItem $line): ?int => $line->stockItemId()) as $itemId => $itemLines) {
+                $item = $items->get($itemId);
+                $available = (int) $item->current_stock;
+
+                if ($itemLines->sum('quantity') > $available) {
                     throw ValidationException::withMessages([
                         'invoice' => __('invoices.errors.insufficient_stock', [
-                            'item' => $line->inventoryItem->name,
+                            'item' => $item->name,
                             'available' => $available,
                         ]),
                     ]);
@@ -147,7 +168,7 @@ class Invoice extends Model
                 StockMovement::create([
                     'center_id' => $invoice->center_id,
                     'user_id' => Auth::id(),
-                    'inventory_item_id' => $line->inventory_item_id,
+                    'inventory_item_id' => $line->stockItemId(),
                     'type' => StockMovementType::Sale,
                     'quantity' => -$line->quantity,
                     'invoice_id' => $invoice->id,
@@ -212,13 +233,14 @@ class Invoice extends Model
             }
 
             if ($invoice->status === InvoiceStatus::Paid) {
-                $lines = $invoice->items()->whereNotNull('inventory_item_id')->get();
+                $lines = $invoice->items()->get()
+                    ->filter(fn (InvoiceItem $line): bool => $line->stockItemId() !== null);
 
                 foreach ($lines as $line) {
                     StockMovement::create([
                         'center_id' => $invoice->center_id,
                         'user_id' => Auth::id(),
-                        'inventory_item_id' => $line->inventory_item_id,
+                        'inventory_item_id' => $line->stockItemId(),
                         'type' => StockMovementType::Adjustment,
                         'quantity' => $line->quantity,
                         'invoice_id' => $invoice->id,

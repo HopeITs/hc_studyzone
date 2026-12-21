@@ -166,7 +166,7 @@
                                             <x-filament::badge color="warning">
                                                 {{ __('pos.rules.student_only_badge') }}
                                             </x-filament::badge>
-                                        @elseif ($card['kind'] === 'inventory')
+                                        @elseif ($card['stock'] !== null)
                                             <x-filament::badge :color="$card['stock'] <= 0 ? 'gray' : ($card['stock'] <= $card['threshold'] ? 'primary' : 'secondary')">
                                                 {{ __('pos.catalog.stock') }}: {{ $card['stock'] }}
                                             </x-filament::badge>

@@ -6,6 +6,7 @@ use App\Enums\InvoiceStatus;
 use App\Filament\Resources\InvoiceResource;
 use App\Models\Invoice;
 use App\Models\LockedMonth;
+use App\Support\PosCatalog;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
@@ -57,13 +58,33 @@ class EditInvoice extends EditRecord
                 $discount = max(0, (int) ($data['discount'] ?? 0));
                 $total = max(0, (int) array_sum(array_column($lines, 'line_total')) - $discount);
 
+                // Linking a student here is how an unpaid invoice with a
+                // student-only service becomes collectable.
+                $studentId = $data['student_id'] ?? null;
+                $student = match (true) {
+                    blank($studentId) => null,
+                    (string) $studentId === (string) $record->student_id => $record->student,
+                    default => InvoiceResource::studentQuery()->find($studentId),
+                };
+
+                if (filled($studentId) && $student === null) {
+                    throw ValidationException::withMessages([
+                        'data.student_id' => __('finance.messages.not_allowed'),
+                    ]);
+                }
+
+                if ($student === null) {
+                    PosCatalog::assertNoStudentOnlyServices(array_column($lines, 'service_id'), 'data.student_id');
+                }
+
                 // Model deletes (not a query-builder delete) so activity
                 // logging and sync replay see each removed line.
                 $record->items()->get()->each->delete();
                 $record->items()->createMany($lines);
 
                 $record->update([
-                    'beneficiary_name' => $data['beneficiary_name'],
+                    'beneficiary_name' => $student?->getFilamentName() ?? $data['beneficiary_name'],
+                    'student_id' => $student?->id,
                     'student_number' => $data['student_number'] ?? null,
                     'discount' => $discount,
                     'total' => $total,

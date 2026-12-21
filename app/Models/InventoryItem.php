@@ -8,6 +8,7 @@ use App\Enums\InventoryCategory;
 use App\Enums\InventoryUnit;
 use App\Enums\StockMovementType;
 use App\Traits\ActivityLog;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -66,6 +67,39 @@ class InventoryItem extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** The service that sells this item (e.g. white A4 paper), if it is not sold by itself. */
+    public function service(): BelongsTo
+    {
+        return $this->belongsTo(Service::class);
+    }
+
+    /** Active items a customer may buy: raw materials are for the center's own use. */
+    public function scopeSellable(Builder $query): Builder
+    {
+        return $query->where('is_active', true)
+            ->where(fn (Builder $query) => $query
+                ->whereNull('category')
+                ->orWhere('category', '!=', InventoryCategory::RawMaterials->value));
+    }
+
+    /**
+     * The item each service is taken from in a center, keyed by service id.
+     * Services with no linked item do not touch the stock.
+     *
+     * @param  array<int, int|string|null>  $serviceIds
+     * @return array<int, int>
+     */
+    public static function idsForServices(int $centerId, array $serviceIds): array
+    {
+        return static::query()
+            ->where('center_id', $centerId)
+            ->where('is_active', true)
+            ->whereIn('service_id', array_filter($serviceIds))
+            ->pluck('id', 'service_id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
     }
 
     public function movements(): HasMany

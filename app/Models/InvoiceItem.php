@@ -56,6 +56,14 @@ class InvoiceItem extends Model
         return $this->belongsTo(InventoryItem::class);
     }
 
+    /** The item this line takes from the stock: the sold item itself, or the one linked to its service. */
+    public function stockItemId(): ?int
+    {
+        $id = $this->inventory_item_id ?? $this->stock_item_id;
+
+        return $id === null ? null : (int) $id;
+    }
+
     public function service(): BelongsTo
     {
         return $this->belongsTo(Service::class);

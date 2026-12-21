@@ -5,6 +5,7 @@ return [
     'items' => 'Buffet Inventory',
 
     'fields' => [
+        'service' => 'Sold as a service (optional)',
         'name' => 'Item Name',
         'category' => 'Category',
         'unit' => 'Unit',
@@ -53,6 +54,7 @@ return [
     ],
 
     'validation' => [
+        'service_taken' => 'This service is already linked to another item in the same center.',
         'invalid_units_per_pack' => 'Units per purchase pack must be 1 or more',
         'invalid_category' => 'The category ":name" is not on the list. Pick one from the dropdown.',
     ],
@@ -117,6 +119,7 @@ return [
     ],
 
     'helpers' => [
+        'service' => 'For stationery defined as a service: pick the service so every sale of it takes this item from the stock. The price stays the service price.',
         'old_currency' => 'In new SYP — old currency value = value × 100',
         'same_as_sale_unit' => 'Same as sale unit',
         'pack_summary' => 'One :pack = :count :unit',
