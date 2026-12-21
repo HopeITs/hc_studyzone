@@ -102,6 +102,21 @@ class InventoryItem extends Model
             ->all();
     }
 
+    /**
+     * The center's item that already carries this name (inactive ones included),
+     * ignoring spacing, case and Arabic letter forms.
+     */
+    public static function findByName(int $centerId, string $name, ?int $exceptId = null): ?self
+    {
+        $key = InventoryCategory::normalize($name);
+
+        return static::query()
+            ->where('center_id', $centerId)
+            ->when($exceptId !== null, fn (Builder $query) => $query->whereKeyNot($exceptId))
+            ->get(['id', 'name', 'is_active'])
+            ->first(fn (self $item): bool => InventoryCategory::normalize($item->name) === $key);
+    }
+
     public function movements(): HasMany
     {
         return $this->hasMany(StockMovement::class);

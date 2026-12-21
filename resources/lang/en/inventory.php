@@ -54,6 +54,8 @@ return [
     ],
 
     'validation' => [
+        'name_taken' => 'The item ":name" already exists in this center. To add stock, use "Add Purchase" on the existing item.',
+        'name_taken_inactive' => 'The item ":name" already exists in this center but is inactive. Activate it from its edit page instead of adding it again.',
         'service_taken' => 'This service is already linked to another item in the same center.',
         'invalid_units_per_pack' => 'Units per purchase pack must be 1 or more',
         'invalid_category' => 'The category ":name" is not on the list. Pick one from the dropdown.',
