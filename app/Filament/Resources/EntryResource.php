@@ -76,6 +76,7 @@ class EntryResource extends Resource
         // Eager-load relations used in table columns to eliminate N+1 queries
         $query = parent::getEloquentQuery()->with([
             'student.studentEducations',
+            ...(\App\Support\MonthlySubscription::hasRegistered() ? ['student.subscriptions'] : []),
             'center.city',
             'services.service',
             'discountReason',
@@ -182,8 +183,8 @@ class EntryResource extends Resource
                 TextColumn::make('entry_type')
                     ->label(__('general.labels.entry_type'))
                     ->sortable()
-                    ->formatStateUsing(fn ($state, $record) => \App\Support\MonthlySubscription::typeLabel((int) $state, $record->monthly_status ?? null))
-                    ->color(fn ($record): ?string => ($record->monthly_status ?? null) === \App\Support\MonthlySubscription::COVERED ? 'info' : null),
+                    ->formatStateUsing(fn ($record): string => \App\Support\MonthlySubscription::typeLabel($record))
+                    ->color(fn ($record): ?string => \App\Support\MonthlySubscription::isCovered($record) ? 'info' : null),
 
                 TextColumn::make('discount_reason')
                     ->label(__('general.discount_reasons.column'))
@@ -265,7 +266,7 @@ class EntryResource extends Resource
                 TextColumn::make('admission_fee')
                     ->label(__('general.admission_categories.entry_fee'))
                     ->state(fn ($record): string => match (true) {
-                        $record->monthly_status === \App\Support\MonthlySubscription::COVERED => __('general.admission_categories.covered_short'),
+                        \App\Support\MonthlySubscription::isCovered($record) => __('general.admission_categories.covered_short'),
                         $record->admission_fee !== null => $record->admission_fee.' SYP',
                         default => '-',
                     })
@@ -339,6 +340,24 @@ class EntryResource extends Resource
                         \App\Support\MonthlySubscription::CHARGED => __('general.admission_categories.monthly_charged'),
                         \App\Support\MonthlySubscription::COVERED => __('general.admission_categories.monthly_covered'),
                     ])
+                    // The visit a registered subscription was paid on counts as paid.
+                    ->query(function (Builder $query, array $data): Builder {
+                        $status = $data['value'] ?? null;
+
+                        if (blank($status)) {
+                            return $query;
+                        }
+
+                        if (! \App\Support\MonthlySubscription::hasRegistered()) {
+                            return $query->where('student_entries.monthly_status', $status);
+                        }
+
+                        $payment = \App\Support\MonthlySubscription::registeredPaymentQuery();
+
+                        return $status === \App\Support\MonthlySubscription::CHARGED
+                            ? $query->where(fn (Builder $q): Builder => $q->where('student_entries.monthly_status', $status)->orWhereExists($payment))
+                            : $query->where('student_entries.monthly_status', $status)->whereNotExists($payment);
+                    })
                     ->visible(fn (): bool => \Illuminate\Support\Facades\Schema::hasColumn('student_entries', 'monthly_status'))
                     ->columnSpan(1),
 

@@ -259,8 +259,8 @@ it('runs a subscription for one month from the visit that paid it', function () 
 
     $first = monthlyEntry($this, $this->center, $paid->toDateString().' 10:00:00');
     $inside = monthlyEntry($this, $this->center, $paid->copy()->addDays(20)->toDateString().' 10:00:00');
-    $lastDay = monthlyEntry($this, $this->center, $paid->copy()->addMonth()->subDay()->toDateString().' 10:00:00');
-    $renewed = monthlyEntry($this, $this->center, $paid->copy()->addMonth()->toDateString().' 10:00:00');
+    $lastDay = monthlyEntry($this, $this->center, $paid->copy()->addMonth()->toDateString().' 10:00:00');
+    $renewed = monthlyEntry($this, $this->center, $paid->copy()->addMonth()->addDay()->toDateString().' 10:00:00');
 
     expect($first->fresh()->monthly_status)->toBe('charged')
         ->and($inside->fresh()->monthly_status)->toBe('covered')

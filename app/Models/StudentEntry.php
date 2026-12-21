@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Enums\EntryType;
 use App\Enums\InvoiceStatus;
+use App\Support\MonthlySubscription;
 use App\Traits\ActivityLog;
 use Illuminate\Database\Eloquent\Concerns\HasVersion4Uuids as HasUuids;
 
@@ -131,9 +133,39 @@ class StudentEntry extends Model
         return (int) $this->services->sum('total') + (int) $this->admission_fee;
     }
 
+    /**
+     * The amount of the registered subscription paid on this visit, if any.
+     * For display: reports count it from the subscription itself.
+     */
+    public function getRegisteredPaymentAttribute(): ?int
+    {
+        if ((int) $this->entry_type !== EntryType::Monthly() || ! $this->entry_time || ! MonthlySubscription::hasRegistered()) {
+            return null;
+        }
+
+        $day = $this->entry_time->toDateString();
+
+        // The loaded relation rules out nearly every visit without a query.
+        $starts = $this->student?->subscriptions->contains(
+            fn (StudentSubscription $subscription): bool => $subscription->center_id === (int) $this->center_id
+                && $subscription->starts_on->toDateString() === $day,
+        );
+
+        if (! $starts) {
+            return null;
+        }
+
+        $amount = static::query()->toBase()
+            ->where('student_entries.id', $this->getKey())
+            ->selectSub(MonthlySubscription::registeredPaymentQuery(), 'amount')
+            ->value('amount');
+
+        return $amount === null ? null : (int) $amount;
+    }
+
     public function getAdmissionFeeAttribute(): ?int
     {
-        $fee = $this->attributes['daily_admission_fee'] ?? $this->attributes['monthly_admission_fee'] ?? null;
+        $fee = $this->attributes['daily_admission_fee'] ?? $this->attributes['monthly_admission_fee'] ?? $this->registered_payment;
 
         return $fee === null ? null : (int) $fee;
     }

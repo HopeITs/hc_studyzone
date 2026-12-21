@@ -56,8 +56,8 @@ function closeCenters($test, array $centers, Carbon $from, Carbon $to): CenterCl
 
 it('lengthens a paid monthly period by the days its center is closed, and gives them back when removed', function () {
     $first = closureVisit($this, $this->center, $this->paid);
-    // One month runs to the day before the same date next month.
-    $lastDay = $this->paid->copy()->addMonthNoOverflow()->subDay();
+    // One month runs to the same date next month, that day included.
+    $lastDay = $this->paid->copy()->addMonthNoOverflow();
     $afterMonth = closureVisit($this, $this->center, $lastDay->copy()->addDays(2));
     $afterExtension = closureVisit($this, $this->center, $lastDay->copy()->addDays(6));
 
