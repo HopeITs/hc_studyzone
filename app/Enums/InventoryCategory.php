@@ -108,7 +108,8 @@ enum InventoryCategory: string
         return self::fromName($name) ?? self::LEGACY[self::normalize($name)] ?? self::Other;
     }
 
-    private static function normalize(?string $name): string
+    /** One spelling for names that differ only in spacing, case or Arabic letter forms. */
+    public static function normalize(?string $name): string
     {
         $name = mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) $name)));
 

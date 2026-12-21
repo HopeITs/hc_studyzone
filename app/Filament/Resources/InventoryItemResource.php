@@ -14,6 +14,7 @@ use App\Filament\Resources\InventoryItemResource\RelationManagers\MovementsRelat
 use App\Models\InventoryItem;
 use App\Models\Service;
 use App\Support\FinanceAccess;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
@@ -137,7 +138,23 @@ class InventoryItemResource extends Resource
                         TextInput::make('name')
                             ->label(__('inventory.fields.name'))
                             ->required()
-                            ->maxLength(255),
+                            ->maxLength(255)
+                            // A second item with the same name would split its stock in two.
+                            ->rule(fn (Get $get, ?InventoryItem $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get, $record): void {
+                                // Items that already share a name stay editable as long as the name is kept.
+                                if ($record !== null && InventoryCategory::normalize($record->name) === InventoryCategory::normalize($value)) {
+                                    return;
+                                }
+
+                                $centerId = (int) ($record?->center_id ?? $get('center_id') ?? Auth::user()->center_id);
+                                $existing = InventoryItem::findByName($centerId, (string) $value, $record?->id);
+
+                                if ($existing !== null) {
+                                    $fail(__($existing->is_active
+                                        ? 'inventory.validation.name_taken'
+                                        : 'inventory.validation.name_taken_inactive', ['name' => $existing->name]));
+                                }
+                            }),
 
                         // A fixed list for every center: never typed by hand.
                         Select::make('category')
