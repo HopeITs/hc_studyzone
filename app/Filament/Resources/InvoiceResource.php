@@ -122,6 +122,7 @@ class InvoiceResource extends Resource
 
                         Select::make('student_id')
                             ->label(__('invoices.fields.student'))
+                            ->helperText(__('invoices.labels.student_only_hint'))
                             ->searchable()
                             // Search server-side: students are too many to preload.
                             ->getSearchResultsUsing(fn (string $search): array => self::studentQuery()
@@ -595,7 +596,7 @@ class InvoiceResource extends Resource
 
         return InventoryItem::query()
             ->where('center_id', (int) $centerId)
-            ->where('is_active', true)
+            ->sellable()
             ->withSum('movements as stock_sum', 'quantity')
             ->orderBy('name')
             ->get()
@@ -637,7 +638,7 @@ class InvoiceResource extends Resource
         if ($kind === 'inventory') {
             $item = InventoryItem::query()
                 ->where('center_id', (int) $centerId)
-                ->where('is_active', true)
+                ->sellable()
                 ->find((int) $id);
 
             return $item ? (int) $item->sale_price : null;
@@ -687,7 +688,7 @@ class InvoiceResource extends Resource
             if ($kind === 'inventory' && ! empty($row['inventory_item_id'])) {
                 $item = InventoryItem::query()
                     ->where('center_id', $centerId)
-                    ->where('is_active', true)
+                    ->sellable()
                     ->find((int) $row['inventory_item_id']);
 
                 if (! $item) {

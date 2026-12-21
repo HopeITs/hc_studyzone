@@ -52,7 +52,7 @@ it('sorts services by their reference and items by their category, new ones incl
     $newService = ($this->makeService)('خدمة جديدة', null);
     $tea = InventoryItem::factory()->create(['center_id' => $this->center->id, 'name' => 'شاي', 'category' => 'مشروبات ساخنة']);
     $chips = InventoryItem::factory()->create(['center_id' => $this->center->id, 'name' => 'شيبس', 'category' => 'مأكولات']);
-    $other = InventoryItem::factory()->create(['center_id' => $this->center->id, 'name' => 'سكر', 'category' => 'مواد أولية']);
+    $other = InventoryItem::factory()->create(['center_id' => $this->center->id, 'name' => 'مناديل', 'category' => 'أخرى']);
 
     $pos = Livewire::test(PointOfSale::class)->set('centerId', $this->center->id);
 
@@ -70,8 +70,8 @@ it('sorts services by their reference and items by their category, new ones incl
     $pos->set('activeTab', PosCatalog::FOOD);
     expect($keys())->toBe(['i-'.$chips->id]);
 
-    expect($pos->instance()->tabs)->toContain('مواد أولية');
-    $pos->set('activeTab', 'مواد أولية');
+    expect($pos->instance()->tabs)->toContain('أخرى');
+    $pos->set('activeTab', 'أخرى');
     expect($keys())->toBe(['i-'.$other->id]);
 
     $pos->set('activeTab', 'all');
@@ -116,12 +116,12 @@ it('lists every admission category and ties an admission to a registered student
         ->assertSee('entry_type='.EntryType::Event());
 });
 
-it('sells internet and hall bookings to registered students only', function () {
-    $internet = ($this->makeService)('انترنت', 'use_internet');
+it('sells student-only services to registered students only', function (string $name, string $reference) {
+    $service = ($this->makeService)($name, $reference);
 
     Livewire::test(PointOfSale::class)
         ->set('centerId', $this->center->id)
-        ->call('addToCart', 's-'.$internet->id)
+        ->call('addToCart', 's-'.$service->id)
         ->assertSet('beneficiaryType', 'student')
         ->call('chooseBeneficiaryType', 'walk_in')
         ->assertSet('beneficiaryType', 'student')
@@ -131,7 +131,7 @@ it('sells internet and hall bookings to registered students only', function () {
 
     expect(fn () => app(PosService::class)->createInvoice(
         centerId: $this->center->id,
-        lines: [['service_id' => $internet->id, 'quantity' => 1]],
+        lines: [['service_id' => $service->id, 'quantity' => 1]],
         beneficiaryName: 'زبون',
         studentNumber: null,
         discount: 0,
@@ -139,7 +139,12 @@ it('sells internet and hall bookings to registered students only', function () {
         collect: false,
         userId: $this->staff->id,
     ))->toThrow(ValidationException::class);
-});
+})->with([
+    'internet' => ['انترنت', 'use_internet'],
+    'hall booking' => ['حجز قاعة', 'reservation'],
+    'drafting table' => ['مرسم', 'use_drawer'],
+    'micro motor' => ['ميكراتور', 'use_mecrator'],
+]);
 
 // Only the general admin can open the POS today, and they may always add
 // students, so the "no permission" note cannot be reached from the page yet.

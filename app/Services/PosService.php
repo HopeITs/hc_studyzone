@@ -86,7 +86,7 @@ class PosService
         $lines = $this->normalizeLines($lines);
 
         if ($student === null) {
-            $this->assertNoStudentOnlyServices($lines);
+            PosCatalog::assertNoStudentOnlyServices(array_column($lines, 'service_id'));
         }
 
         $priced = $this->priceLines($centerId, $lines);
@@ -327,33 +327,6 @@ class PosService
     }
 
     /**
-     * Internet and hall bookings are sold only to a registered student.
-     *
-     * @param  array<int, array{inventory_item_id: ?int, service_id: ?int, quantity: int}>  $lines
-     *
-     * @throws ValidationException
-     */
-    protected function assertNoStudentOnlyServices(array $lines): void
-    {
-        $serviceIds = array_values(array_filter(array_column($lines, 'service_id')));
-
-        if ($serviceIds === []) {
-            return;
-        }
-
-        $service = Service::query()
-            ->whereIn('id', $serviceIds)
-            ->whereIn('reference_column_name', PosCatalog::STUDENT_ONLY_REFERENCES)
-            ->first(['id', 'name']);
-
-        if ($service !== null) {
-            throw ValidationException::withMessages([
-                'pos' => __('pos.errors.student_required', ['service' => $service->name]),
-            ]);
-        }
-    }
-
-    /**
      * Validate line shape: positive quantity and exactly one target
      * (inventory item or service) per line.
      *
@@ -415,7 +388,7 @@ class PosService
 
         $items = InventoryItem::query()
             ->where('center_id', $centerId)
-            ->where('is_active', true)
+            ->sellable()
             ->whereIn('id', $itemIds)
             ->get()
             ->keyBy('id');

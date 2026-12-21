@@ -6,10 +6,14 @@ namespace App\Services;
 
 use App\Enums\InventoryCategory;
 use App\Enums\InvoiceStatus;
+use App\Enums\StockMovementType;
 use App\Models\CashShift;
 use App\Models\EntryService;
+use App\Models\InventoryItem;
 use App\Models\Invoice;
+use App\Models\InvoiceItem;
 use App\Models\LockedMonth;
+use App\Models\StockMovement;
 use App\Models\Student;
 use App\Models\StudentEntry;
 use Illuminate\Support\Collection;
@@ -106,6 +110,7 @@ class EntryInvoiceService
             $current ??= $this->createEntryInvoice($entry);
 
             $keptItemIds = [];
+            $linkedItems = InventoryItem::idsForServices((int) $entry->center_id, $own->pluck('service_id')->all());
 
             foreach ($own as $service) {
                 $item = $service->invoice_item_id !== null
@@ -120,12 +125,19 @@ class EntryInvoiceService
                 ];
 
                 if ($item === null) {
-                    $item = $current->items()->create($values);
+                    $item = $current->items()->create($values + [
+                        'stock_item_id' => $linkedItems[$service->service_id] ?? null,
+                    ]);
 
                     // Query update: no observer, no recursion back into sync().
                     EntryService::query()->whereKey($service->id)->update(['invoice_item_id' => $item->id]);
                 } else {
                     $item->fill($values);
+
+                    // A line keeps the item it was taken from, unless its service changed.
+                    if ($item->isDirty('service_id')) {
+                        $item->stock_item_id = $linkedItems[$service->service_id] ?? null;
+                    }
 
                     if ($item->isDirty()) {
                         $item->save();
@@ -144,6 +156,8 @@ class EntryInvoiceService
                 $current->total = $total;
                 $current->save();
             }
+
+            $this->settleStock($current);
         });
     }
 
@@ -308,5 +322,46 @@ class EntryInvoiceService
     {
         $invoice->status = InvoiceStatus::Cancelled;
         $invoice->save();
+        $this->settleStock($invoice);
+    }
+
+    /**
+     * Record what changed in the stock an entry invoice takes: what its lines
+     * need now, less what its movements already took. The visit has already
+     * happened, so a shortage is not refused here; the stock goes below zero
+     * and shows that the count needs correcting.
+     */
+    protected function settleStock(Invoice $invoice): void
+    {
+        $needed = $invoice->status === InvoiceStatus::Paid
+            ? $invoice->items()->whereNotNull('stock_item_id')->get()
+                ->groupBy('stock_item_id')
+                ->map(fn (Collection $lines): int => (int) $lines->sum(fn (InvoiceItem $line): int => $line->quantity))
+            : collect();
+
+        $moved = StockMovement::query()
+            ->where('invoice_id', $invoice->id)
+            ->get(['inventory_item_id', 'quantity'])
+            ->groupBy('inventory_item_id')
+            ->map(fn (Collection $movements): int => (int) $movements->sum(fn (StockMovement $movement): int => $movement->quantity));
+
+        foreach ($needed->keys()->merge($moved->keys())->unique() as $itemId) {
+            // Movements are negative when they take from the stock.
+            $difference = -(int) $needed->get($itemId, 0) - (int) $moved->get($itemId, 0);
+
+            if ($difference === 0) {
+                continue;
+            }
+
+            StockMovement::create([
+                'center_id' => $invoice->center_id,
+                'user_id' => Auth::id(),
+                'inventory_item_id' => $itemId,
+                'type' => $difference < 0 ? StockMovementType::Sale : StockMovementType::Adjustment,
+                'quantity' => $difference,
+                'invoice_id' => $invoice->id,
+                'note' => __($difference < 0 ? 'invoices.notes.sale' : 'invoices.notes.entry_return', ['number' => $invoice->number]),
+            ]);
+        }
     }
 }

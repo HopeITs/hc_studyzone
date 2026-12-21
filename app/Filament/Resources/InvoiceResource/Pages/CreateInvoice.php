@@ -9,6 +9,7 @@ use App\Filament\Resources\InvoiceResource;
 use App\Models\Invoice;
 use App\Models\LockedMonth;
 use App\Support\FinanceAccess;
+use App\Support\PosCatalog;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
@@ -58,6 +59,10 @@ class CreateInvoice extends CreateRecord
                     throw ValidationException::withMessages([
                         'data.student_id' => __('finance.messages.not_allowed'),
                     ]);
+                }
+
+                if ($student === null) {
+                    PosCatalog::assertNoStudentOnlyServices(array_column($lines, 'service_id'), 'data.student_id');
                 }
 
                 $invoice = Invoice::create([

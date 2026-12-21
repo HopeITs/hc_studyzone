@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Models\Service;
+use Illuminate\Validation\ValidationException;
+
 /**
  * Sorts the point-of-sale catalog into its tabs and says who may buy what.
  *
@@ -40,7 +43,7 @@ final class PosCatalog
     ];
 
     /** Services sold only to a registered student. */
-    public const STUDENT_ONLY_REFERENCES = ['use_internet', 'reservation'];
+    public const STUDENT_ONLY_REFERENCES = ['use_internet', 'reservation', 'use_drawer', 'use_mecrator'];
 
     /** Services better linked to a registered student; a walk-in is still allowed. */
     public const PREFER_STUDENT_REFERENCES = ['use_printer', 'use_plotter'];
@@ -120,6 +123,32 @@ final class PosCatalog
             in_array($reference, self::PREFER_STUDENT_REFERENCES, true) => self::RULE_PREFER_STUDENT,
             default => self::RULE_ANY,
         };
+    }
+
+    /**
+     * Refuse services sold only to a registered student. Call it for every
+     * sale that has no student, whatever screen it comes from.
+     *
+     * @param  array<int, int|string|null>  $serviceIds
+     *
+     * @throws ValidationException
+     */
+    public static function assertNoStudentOnlyServices(array $serviceIds, string $field = 'pos', string $message = 'pos.errors.student_required'): void
+    {
+        $serviceIds = array_values(array_filter($serviceIds));
+
+        if ($serviceIds === []) {
+            return;
+        }
+
+        $service = Service::query()
+            ->whereIn('id', $serviceIds)
+            ->whereIn('reference_column_name', self::STUDENT_ONLY_REFERENCES)
+            ->first(['id', 'name']);
+
+        if ($service !== null) {
+            throw ValidationException::withMessages([$field => __($message, ['service' => $service->name])]);
+        }
     }
 
     /**

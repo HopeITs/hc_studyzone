@@ -272,21 +272,26 @@ class PointOfSale extends Page
 
         $items = InventoryItem::query()
             ->where('center_id', $centerId)
-            ->where('is_active', true)
+            ->sellable()
             ->withSum('movements as stock_sum', 'quantity')
             ->orderBy('name')
-            ->get()
-            ->map(fn (InventoryItem $item) => [
-                'key' => 'i-'.$item->id,
-                'kind' => 'inventory',
-                'id' => $item->id,
-                'name' => $item->name,
-                'tab' => PosCatalog::tabForItem($item->category),
-                'rule' => PosCatalog::RULE_ANY,
-                'unit_price' => (int) $item->sale_price,
-                'stock' => (int) ($item->stock_sum ?? 0),
-                'threshold' => (int) $item->min_stock_threshold,
-            ]);
+            ->get();
+
+        // An item sold through a service shows its stock on that service's card.
+        $linkedItems = $items->whereNotNull('service_id')->keyBy('service_id');
+
+        $itemCards = $items->map(fn (InventoryItem $item) => [
+            'key' => 'i-'.$item->id,
+            'kind' => 'inventory',
+            'id' => $item->id,
+            'name' => $item->name,
+            'tab' => PosCatalog::tabForItem($item->category),
+            'rule' => PosCatalog::RULE_ANY,
+            'service_id' => $item->service_id,
+            'unit_price' => (int) $item->sale_price,
+            'stock' => (int) ($item->stock_sum ?? 0),
+            'threshold' => (int) $item->min_stock_threshold,
+        ]);
 
         $services = Service::query()
             ->where('is_active', true)
@@ -306,11 +311,14 @@ class PointOfSale extends Page
                 'tab' => PosCatalog::tabForService($service->reference_column_name, $service->category?->name),
                 'rule' => PosCatalog::ruleForReference($service->reference_column_name),
                 'unit_price' => $prices[$service->id],
-                'stock' => null,
-                'threshold' => null,
+                'stock' => $linkedItems->has($service->id) ? (int) $linkedItems[$service->id]->stock_sum : null,
+                'threshold' => $linkedItems->has($service->id) ? (int) $linkedItems[$service->id]->min_stock_threshold : null,
             ]);
 
-        return $items->concat($services)->values();
+        return $itemCards
+            ->reject(fn (array $card): bool => $card['service_id'] !== null && $services->contains('id', $card['service_id']))
+            ->concat($services)
+            ->values();
     }
 
     /**
@@ -357,8 +365,9 @@ class PointOfSale extends Page
     }
 
     /**
-     * One card per admission category. Daily and monthly show today's price;
-     * the fee itself is recorded on the entry, never on a POS invoice, so the
+     * One card per admission category the entry form offers in this center, new
+     * ones included. Priced categories show today's price; the fee itself is
+     * recorded on the entry, never on a POS invoice, so the
      * finance reports count it once.
      *
      * @return Collection<int, array<string, mixed>>
@@ -373,8 +382,11 @@ class PointOfSale extends Page
 
         $term = mb_strtolower(trim($this->search));
         $today = today()->toDateString();
+        $offered = AdmissionPrice::entryTypeOptions($centerId, $today);
 
         return collect(EntryType::cases())
+            // Like the entry form: the reduced daily entry only where it has a price today.
+            ->filter(fn (EntryType $type): bool => array_key_exists($type->value, $offered))
             ->map(fn (EntryType $type) => [
                 'key' => 'a-'.$type->value,
                 'kind' => 'admission',
@@ -382,16 +394,14 @@ class PointOfSale extends Page
                 'name' => __('general.entry-types.'.$type->value),
                 'tab' => PosCatalog::ADMISSIONS,
                 'rule' => PosCatalog::RULE_STUDENT,
-                'unit_price' => match ($type) {
-                    EntryType::Free => 0,
-                    EntryType::Daily, EntryType::DailyReduced, EntryType::Monthly => AdmissionPrice::amountOn($centerId, $type, $today),
+                'unit_price' => match (true) {
+                    $type === EntryType::Free => 0,
+                    in_array($type, AdmissionPrice::TYPES, true) => AdmissionPrice::amountOn($centerId, $type, $today),
                     default => null,
                 },
                 'stock' => null,
                 'threshold' => null,
             ])
-            // The reduced daily entry is offered only where it has a price today.
-            ->reject(fn (array $card) => $card['id'] === EntryType::DailyReduced->value && $card['unit_price'] === null)
             ->when($term !== '', fn (Collection $cards) => $cards
                 ->filter(fn (array $card) => str_contains(mb_strtolower($card['name']), $term)))
             ->values();

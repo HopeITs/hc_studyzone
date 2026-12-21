@@ -3,6 +3,7 @@
 return [
 
     'labels' => [
+        'student_only_hint' => 'Internet, drafting table, micro motor and hall bookings need a registered student.',
         'invoice' => 'Invoice',
         'invoices' => 'Invoices',
         'old_currency_hint' => 'Old currency: :amount SYP',
@@ -96,6 +97,7 @@ return [
     ],
 
     'errors' => [
+        'student_required' => '":service" is for registered students only. Edit the invoice, select the student, then collect it.',
         'month_locked' => 'This month is locked for accounting; the operation is not allowed.',
         'not_unpaid' => 'This operation is only allowed on an unpaid invoice.',
         'already_cancelled' => 'The invoice is already cancelled.',
@@ -108,6 +110,7 @@ return [
     ],
 
     'notes' => [
+        'entry_return' => 'Visit invoice #:number changed - returned to stock',
         'sale' => 'Sale - invoice #:number',
         'cancellation' => 'Cancellation of invoice #:number - returned to stock',
         'entry_invoice' => 'Entry invoice — updated automatically from the entry\'s services',

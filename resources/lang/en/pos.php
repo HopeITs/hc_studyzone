@@ -66,7 +66,7 @@ return [
         'no_students_found' => 'No matching student. Try the first name and surname, or search by phone.',
         'select_student' => 'Select a student from the search results.',
         'refine_student_search' => 'Add a surname to narrow the results.',
-        'student_only' => 'Internet, hall bookings and admissions are for registered students only — find the student.',
+        'student_only' => 'Internet, drafting table, micro motor, hall bookings and admissions are for registered students only — find the student.',
         'printing_prefers_student' => 'Printing is better linked to a registered student. You can still record it for a walk-in customer.',
     ],
 

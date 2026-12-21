@@ -5,6 +5,7 @@ namespace App\Filament\Resources\ServiceResource\RelationManagers;
 use App\Enums\Roles;
 use App\Enums\UserPermission;
 use App\Models\Center;
+use App\Models\ServicePrice;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
@@ -16,13 +17,13 @@ use Filament\Forms\Components\TextInput;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
 class PricesRelationManager extends RelationManager
@@ -76,7 +77,8 @@ class PricesRelationManager extends RelationManager
                 DatePicker::make('start_date')
                     ->label(__('general.labels.start_date'))
                     ->required()
-                    ->default(now()),
+                    ->default(now())
+                    ->helperText(__('general.services_module.start_date_help')),
 
                 DatePicker::make('end_date')
                     ->label(__('general.labels.end_date'))
@@ -91,6 +93,9 @@ class PricesRelationManager extends RelationManager
 
         return $table
             ->modifyQueryUsing(function (Builder $query) use ($user) {
+                // The history lists every price, scheduled ones included.
+                $query->withoutGlobalScope(ServicePrice::IN_FORCE);
+
                 // Restrict the query based on the user's role
                 if ($user->role === Roles::CityAdmin()) {
                     $query->whereHas('center', fn ($q) => $q->where('city_id', $user->city_id));
@@ -112,11 +117,16 @@ class PricesRelationManager extends RelationManager
                     ->label(__('general.labels.old_currency_price'))
                     ->suffix(' SYP'),
 
-                IconColumn::make('is_active')
+                TextColumn::make('is_active')
                     ->label(__('general.labels.status'))
-                    ->boolean()
-                    ->trueIcon('heroicon-o-check-circle')
-                    ->falseIcon('heroicon-o-x-circle')
+                    ->badge()
+                    ->state(fn (ServicePrice $record): string => $record->status())
+                    ->formatStateUsing(fn (string $state): string => __('general.services_module.price_status.'.$state))
+                    ->color(fn (string $state): string => match ($state) {
+                        'active' => 'success',
+                        'scheduled' => 'warning',
+                        default => 'gray',
+                    })
                     ->sortable(),
 
                 TextColumn::make('start_date')
@@ -161,15 +171,21 @@ class PricesRelationManager extends RelationManager
                         // Server-side re-check: the submitted center_id is never trusted.
                         $data['center_id'] = $this->enforcedCenterId($data['center_id'] ?? null);
 
-                        // Deactivate previous active price for this center
-                        $this->getRelationship()->getQuery()
+                        // The running price ends when this one starts. Until that day
+                        // it stays active; a price still scheduled is left alone.
+                        $ends = ['end_date' => $data['start_date']];
+
+                        if (! Carbon::parse($data['start_date'])->isAfter(today())) {
+                            $ends['is_active'] = false;
+                        }
+
+                        ServicePrice::query()
+                            ->withoutGlobalScope(ServicePrice::IN_FORCE)
                             ->where('service_id', $this->getOwnerRecord()->id)
                             ->where('center_id', $data['center_id'])
                             ->where('is_active', true)
-                            ->update([
-                                'is_active' => false,
-                                'end_date' => $data['start_date'],
-                            ]);
+                            ->whereDate('start_date', '<=', today())
+                            ->update($ends);
 
                         $data['is_active'] = true;
 
