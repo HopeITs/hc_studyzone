@@ -8,6 +8,8 @@ use App\Enums\EntryType;
 use App\Models\AdmissionPrice;
 use App\Models\CenterClosure;
 use App\Models\LockedMonth;
+use App\Models\StudentEntry;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -25,7 +27,8 @@ class MonthlySubscription
     /**
      * Re-derive charged/covered for all monthly visits of a student in one
      * center, e.g. after a visit was added, moved or deleted. A subscription
-     * starts on the visit that pays it and runs one month (Nov 15 → Dec 14);
+     * starts on the visit that pays it and runs to the same date next month,
+     * that day included (Nov 15 → Dec 15);
      * the next visit after that pays a new one. Days the center is closed in
      * that month lengthen it by as many days. Visits recorded before
      * subscriptions were tracked (status NULL) are left as they are, but
@@ -147,10 +150,44 @@ class MonthlySubscription
         return CenterClosure::extend(CenterClosure::rangesFor($centerId), $start->copy()->startOfDay(), $end->copy()->startOfDay());
     }
 
-    /** Last day covered by a subscription paid on $day. */
+    /** Last day covered by a subscription paid on $day: the same date next month. */
     public static function coveredUntil(Carbon $day): Carbon
     {
-        return $day->copy()->addMonthNoOverflow()->subDay();
+        return $day->copy()->addMonthNoOverflow();
+    }
+
+    /** Whether subscriptions can be registered yet (asked once per request: entry lists ask per row). */
+    public static function hasRegistered(): bool
+    {
+        return once(fn (): bool => Schema::hasTable('student_subscriptions'));
+    }
+
+    /**
+     * The registered subscription amount paid on the visit of the outer
+     * student_entries query: its center and day are those the subscription
+     * was paid in, and it is the student's first monthly visit that day.
+     * Shown with the visit only; the income is the subscription's own.
+     */
+    public static function registeredPaymentQuery(): Builder
+    {
+        return DB::table('student_subscriptions')
+            ->select('student_subscriptions.amount')
+            ->whereColumn('student_subscriptions.student_id', 'student_entries.student_id')
+            ->whereColumn('student_subscriptions.center_id', 'student_entries.center_id')
+            ->whereRaw(DB::getTablePrefix().'student_subscriptions.starts_on = DATE('.DB::getTablePrefix().'student_entries.entry_time)')
+            ->where('student_entries.entry_type', EntryType::Monthly())
+            ->where(fn (Builder $query) => $query
+                ->whereNull('student_entries.monthly_status')
+                ->orWhere('student_entries.monthly_status', self::COVERED))
+            ->whereNotExists(fn (Builder $query) => $query
+                ->selectRaw('1')
+                ->from('student_entries as earlier')
+                ->whereColumn('earlier.student_id', 'student_entries.student_id')
+                ->whereColumn('earlier.center_id', 'student_entries.center_id')
+                ->whereColumn('earlier.entry_type', 'student_entries.entry_type')
+                ->whereColumn('earlier.entry_time', '<', 'student_entries.entry_time')
+                ->whereColumn('earlier.entry_time', '>=', 'student_subscriptions.starts_on'))
+            ->limit(1);
     }
 
     /** Re-read the fee of the charged visits between two days after a price change. */
@@ -216,11 +253,20 @@ class MonthlySubscription
         }
     }
 
-    /** "Monthly" / "Covered monthly subscription" label of an entry. */
-    public static function typeLabel(int $entryType, ?string $status): string
+    /** "Paid" / "Covered monthly subscription", or the plain type of an entry. */
+    public static function typeLabel(StudentEntry $entry): string
     {
-        return $entryType === EntryType::Monthly() && $status === self::COVERED
-            ? __('general.admission_categories.monthly_covered')
-            : __('general.entry-types.'.$entryType);
+        return match (true) {
+            (int) $entry->entry_type !== EntryType::Monthly() => __('general.entry-types.'.$entry->entry_type),
+            $entry->monthly_status === self::CHARGED, $entry->registered_payment !== null => __('general.admission_categories.monthly_charged'),
+            $entry->monthly_status === self::COVERED => __('general.admission_categories.monthly_covered'),
+            default => __('general.entry-types.'.$entry->entry_type),
+        };
+    }
+
+    /** Whether an entry is covered and is not the visit the subscription was paid on. */
+    public static function isCovered(StudentEntry $entry): bool
+    {
+        return $entry->monthly_status === self::COVERED && $entry->registered_payment === null;
     }
 }

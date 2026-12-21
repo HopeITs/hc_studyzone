@@ -10,6 +10,7 @@ use App\Models\EntryService;
 use App\Models\Service;
 use App\Models\StudentEntry;
 use App\Support\FinanceDisplay;
+use App\Support\MonthlySubscription;
 use Carbon\Carbon;
 use Filament\Widgets\Concerns\InteractsWithPageTable;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
@@ -198,10 +199,21 @@ class EntryStats extends BaseWidget
                 ->selectRaw("SUM(monthly_status = 'charged') as charged, SUM(monthly_status = 'covered') as covered, SUM(monthly_admission_fee) as total")
                 ->first();
 
+            // Visits a registered subscription was paid on count as paid, with its amount.
+            $registered = MonthlySubscription::hasRegistered()
+                ? $this->getPageTableQuery()
+                    ->whereExists(MonthlySubscription::registeredPaymentQuery())
+                    ->reorder()
+                    ->toBase()
+                    ->select('student_entries.monthly_status')
+                    ->selectSub(MonthlySubscription::registeredPaymentQuery(), 'amount')
+                    ->get()
+                : collect();
+
             $monthly->description(new HtmlString('<span class="donor-hide">'.e(__('general.admission_categories.monthly_summary', [
-                'charged' => (int) $subscriptions->charged,
-                'covered' => (int) $subscriptions->covered,
-                'amount' => FinanceDisplay::format((int) $subscriptions->total),
+                'charged' => (int) $subscriptions->charged + $registered->count(),
+                'covered' => (int) $subscriptions->covered - $registered->where('monthly_status', MonthlySubscription::COVERED)->count(),
+                'amount' => FinanceDisplay::format((int) $subscriptions->total + (int) $registered->sum('amount')),
                 'currency' => __('general.admission_preview.'.(FinanceDisplay::enabled() ? 'old' : 'new')),
             ])).'</span>'));
         }

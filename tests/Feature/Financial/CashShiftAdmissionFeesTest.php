@@ -182,6 +182,34 @@ it('adds the monthly subscriptions registered during the shift', function () {
         ->and($shift->fresh()->computed_cash_income)->toBe(1500);
 });
 
+it('leaves out old subscriptions entered late during the shift', function () {
+    $shift = sfShift($this->center, $this->manager, '2026-12-18 09:35:00');
+
+    foreach ([
+        ['2026-11-07', '2026-12-07', 2000], // paid last month, entered today
+        ['2026-12-17', '2027-01-17', 2000], // paid yesterday, entered today
+        ['2026-12-18', '2027-01-18', 1500], // paid today
+        ['2026-12-20', '2027-01-20', 300], // paid today, starts later
+    ] as [$start, $end, $amount]) {
+        DB::table('student_subscriptions')->insert([
+            'student_id' => $this->student->id,
+            'center_id' => $this->center->id,
+            'amount' => $amount,
+            'starts_on' => $start,
+            'ends_on' => $end,
+            'created_at' => '2026-12-18 10:00:00',
+            'updated_at' => '2026-12-18 10:00:00',
+        ]);
+    }
+
+    expect($shift->fresh()->computed_subscription_income)->toBe(1800);
+
+    $shift->fresh()->close(1800);
+
+    expect($shift->fresh()->cash_income)->toBe(1800)
+        ->and($shift->fresh()->difference)->toBe(0);
+});
+
 it('snapshots the entry fees on close and stops at the closing time', function () {
     $shift = CashShift::open($this->center->id, $this->manager->id, 0);
 

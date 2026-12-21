@@ -2,6 +2,7 @@
 
 use App\Enums\EntryType;
 use App\Enums\Roles;
+use App\Filament\Resources\EntryResource\Pages\ListEntries;
 use App\Filament\Resources\StudentResource\Pages\ViewStudent;
 use App\Filament\Resources\StudentResource\RelationManagers\SubscriptionsRelationManager;
 use App\Models\AdmissionPrice;
@@ -13,7 +14,10 @@ use App\Models\StudentEntry;
 use App\Models\StudentSubscription;
 use App\Models\User;
 use App\Services\FinanceReportService;
+use App\Support\MonthlySubscription;
 use Filament\Facades\Filament;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
@@ -212,4 +216,66 @@ it('follows a corrected or new monthly price, like the monthly visits do', funct
 
     expect($subscription->fresh()->amount)->toBe(1800)
         ->and($elsewhere->fresh()->amount)->toBe(2500);
+});
+
+it('covers up to the same date next month, whatever visits came before the payment', function () {
+    $this->travelTo(Carbon::parse('2026-12-21 12:00:00'));
+    AdmissionPrice::query()->delete();
+    AdmissionPrice::schedule(null, EntryType::Monthly, 2000, '2026-11-01');
+
+    // Visits of the previous subscription, recorded before subscriptions were tracked.
+    $old = subscriptionVisit($this, $this->center, '2026-11-03 10:00:00');
+    $paid = subscriptionVisit($this, $this->center, '2026-11-07 10:00:00');
+    DB::table('student_entries')->whereIn('id', [$old->id, $paid->id])->update(['monthly_status' => null, 'monthly_admission_fee' => null]);
+
+    $inside = subscriptionVisit($this, $this->center, '2026-12-04 10:00:00');
+    $lastDay = subscriptionVisit($this, $this->center, '2026-12-07 10:00:00');
+    $next = subscriptionVisit($this, $this->center, '2026-12-08 10:00:00');
+
+    // The month was counted from the old visit, not from the payment.
+    expect($inside->fresh()->monthly_status)->toBe('charged');
+
+    $start = Carbon::parse('2026-11-07');
+    registerSubscription($this, $this->center, 2000, $start, MonthlySubscription::coveredUntil($start));
+
+    expect($inside->fresh()->monthly_status)->toBe('covered')
+        ->and($lastDay->fresh()->monthly_status)->toBe('covered')
+        ->and($next->fresh()->monthly_status)->toBe('charged')
+        ->and($next->fresh()->monthly_admission_fee)->toBe(2000)
+        ->and($old->fresh()->registered_payment)->toBeNull()
+        ->and($paid->fresh()->registered_payment)->toBe(2000);
+
+    // One subscription in November, one in December.
+    $income = fn (string $from, string $to): int => app(FinanceReportService::class)->unifiedTotals([
+        'from' => $from, 'to' => $to, 'center_ids' => [$this->center->id], 'category' => 'admission_monthly',
+    ])['income'];
+
+    expect($income('2026-11-01', '2026-11-30'))->toBe(2000)
+        ->and($income('2026-12-01', '2026-12-21'))->toBe(2000);
+});
+
+it('shows the visit a registered subscription was paid on as paid, with its amount', function () {
+    Filament::setCurrentPanel('admin');
+    $this->actingAs($this->admin);
+
+    registerSubscription($this, $this->center, 2000);
+    $paid = subscriptionVisit($this, $this->center, $this->start->toDateString().' 00:01:00');
+    $again = subscriptionVisit($this, $this->center, $this->start->toDateString().' 00:02:00');
+
+    expect(MonthlySubscription::typeLabel($paid->fresh()))->toBe(__('general.admission_categories.monthly_charged'))
+        ->and($paid->fresh()->admission_fee)->toBe(2000)
+        ->and($paid->fresh()->total_amount)->toBe(2000)
+        ->and(MonthlySubscription::typeLabel($again->fresh()))->toBe(__('general.admission_categories.monthly_covered'))
+        ->and($again->fresh()->admission_fee)->toBeNull();
+
+    $dates = ['from' => $this->start->toDateString().' 00:00:00', 'to' => today()->endOfDay()->toDateTimeString()];
+
+    Livewire::test(ListEntries::class)
+        ->set('tableFilters.entry_time', $dates)
+        ->set('tableFilters.monthly_status.value', 'charged')
+        ->assertCanSeeTableRecords([$paid])
+        ->assertCanNotSeeTableRecords([$again])
+        ->set('tableFilters.monthly_status.value', 'covered')
+        ->assertCanSeeTableRecords([$again])
+        ->assertCanNotSeeTableRecords([$paid]);
 });
