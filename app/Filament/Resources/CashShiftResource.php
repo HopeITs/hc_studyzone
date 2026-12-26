@@ -198,6 +198,28 @@ class CashShiftResource extends Resource
                             ->placeholder('-')
                             ->columnSpanFull()
                             ->visible(fn (CashShift $record) => ! $record->isOpen()),
+
+                        // A corrected counted cash keeps the number first typed beside it.
+                        TextEntry::make('original_counted_cash')
+                            ->label(__('finance.labels.original_counted_cash'))
+                            ->formatStateUsing(fn ($state) => number_format($state).' SYP')
+                            ->color('gray')
+                            ->visible(fn (CashShift $record): bool => $record->wasCorrected()),
+
+                        TextEntry::make('corrector.name')
+                            ->label(__('finance.labels.corrected_by'))
+                            ->placeholder('-')
+                            ->visible(fn (CashShift $record): bool => $record->wasCorrected()),
+
+                        TextEntry::make('corrected_at')
+                            ->label(__('finance.labels.corrected_at'))
+                            ->dateTime('Y-m-d H:i')
+                            ->visible(fn (CashShift $record): bool => $record->wasCorrected()),
+
+                        TextEntry::make('correction_note')
+                            ->label(__('finance.labels.correction_note'))
+                            ->columnSpanFull()
+                            ->visible(fn (CashShift $record): bool => $record->wasCorrected()),
                     ])->columns(3),
             ]);
     }
@@ -443,6 +465,91 @@ class CashShiftResource extends Resource
 
                 Notification::make()
                     ->title(__('finance.messages.shift_closed'))
+                    ->success()
+                    ->send();
+            });
+    }
+
+    /**
+     * "Correct counted cash" on a closed shift, for the general admin only:
+     * a number typed wrong at the close (e.g. 991,000 for 9,910). Income and
+     * expenses stay snapshotted; the model keeps the first number and the reason.
+     */
+    public static function correctCountedCashAction(): Action
+    {
+        return Action::make('correct_counted_cash')
+            ->label(__('finance.actions.correct_counted_cash'))
+            ->icon('heroicon-o-pencil-square')
+            ->color('warning')
+            ->visible(fn (CashShift $record): bool => ! $record->isOpen()
+                && Auth::user()?->role === Roles::GeneralAdmin())
+            ->fillForm(fn (CashShift $record): array => [
+                'expected_cash' => number_format($record->opening_cash + $record->cash_income - $record->expenses_total).' SYP',
+                'current_counted_cash' => number_format($record->counted_cash).' SYP',
+                'counted_cash' => $record->counted_cash,
+            ])
+            ->schema([
+                TextInput::make('expected_cash')
+                    ->label(__('finance.labels.expected_cash'))
+                    ->disabled()
+                    ->dehydrated(false),
+
+                TextInput::make('current_counted_cash')
+                    ->label(__('finance.labels.counted_cash'))
+                    ->disabled()
+                    ->dehydrated(false),
+
+                TextInput::make('counted_cash')
+                    ->label(__('finance.labels.corrected_counted_cash'))
+                    ->numeric()
+                    ->integer()
+                    ->minValue(0)
+                    ->suffix('SYP')
+                    ->live()
+                    ->required(),
+
+                TextEntry::make('difference_preview')
+                    ->label(__('finance.labels.difference'))
+                    ->state(function (Get $get, CashShift $record): string {
+                        $expected = $record->opening_cash + $record->cash_income - $record->expenses_total;
+
+                        return number_format((int) $get('counted_cash') - $expected).' SYP';
+                    }),
+
+                Textarea::make('correction_note')
+                    ->label(__('finance.labels.correction_note'))
+                    ->rows(2)
+                    ->maxLength(1000)
+                    ->required(),
+            ])
+            ->modalHeading(__('finance.actions.correct_counted_cash'))
+            ->modalDescription(__('finance.messages.correct_counted_cash_hint'))
+            ->action(function (CashShift $record, array $data): void {
+                $user = Auth::user();
+
+                // Server-side re-check: the button is hidden from everyone else.
+                if ($user?->role !== Roles::GeneralAdmin()) {
+                    Notification::make()
+                        ->title(__('finance.messages.not_allowed'))
+                        ->danger()
+                        ->send();
+
+                    return;
+                }
+
+                try {
+                    $record->correctCountedCash((int) $data['counted_cash'], (string) $data['correction_note'], $user->id);
+                } catch (ValidationException $e) {
+                    Notification::make()
+                        ->title(collect($e->errors())->flatten()->first())
+                        ->danger()
+                        ->send();
+
+                    return;
+                }
+
+                Notification::make()
+                    ->title(__('finance.messages.counted_cash_corrected'))
                     ->success()
                     ->send();
             });

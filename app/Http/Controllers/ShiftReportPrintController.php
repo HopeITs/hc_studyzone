@@ -21,7 +21,7 @@ class ShiftReportPrintController extends Controller
 
         $user = Auth::user();
 
-        $shift->load(['center', 'user']);
+        $shift->load(['center', 'user', 'corrector']);
 
         $allowed = match (true) {
             $user->role === Roles::GeneralAdmin(),

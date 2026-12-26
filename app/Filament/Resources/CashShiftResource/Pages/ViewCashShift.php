@@ -14,6 +14,8 @@ class ViewCashShift extends ViewRecord
         return [
             CashShiftResource::closeShiftAction(),
 
+            CashShiftResource::correctCountedCashAction(),
+
             CashShiftResource::printReportAction(),
         ];
     }
