@@ -152,6 +152,12 @@
             <span>{{ __('finance.labels.counted_cash') }}</span>
             <span>{{ number_format($shift->counted_cash) }} SYP</span>
         </div>
+        @if ($shift->wasCorrected())
+            <div>
+                <span>{{ __('finance.labels.original_counted_cash') }}</span>
+                <span>{{ number_format($shift->original_counted_cash) }} SYP</span>
+            </div>
+        @endif
         <div @class(['difference-off' => $shift->difference !== 0])>
             <span>{{ __('finance.labels.difference') }}</span>
             <span>{{ number_format($shift->difference) }} SYP</span>
@@ -162,6 +168,14 @@
         <div class="note">
             <div>{{ __('finance.labels.closing_note') }}:</div>
             <div>{{ $shift->closing_note }}</div>
+        </div>
+    @endif
+
+    @if ($shift->wasCorrected())
+        <div class="note">
+            <div>{{ __('finance.labels.correction_note') }}
+                ({{ $shift->corrector?->name }}، {{ $shift->corrected_at->format('Y-m-d H:i') }}):</div>
+            <div>{{ $shift->correction_note }}</div>
         </div>
     @endif
 
