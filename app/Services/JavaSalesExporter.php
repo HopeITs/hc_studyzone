@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Support\JavaSaleLine;
 use App\Support\XlsxStreamReader;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
@@ -31,7 +32,8 @@ class JavaSalesExporter
 
     /**
      * Sections whose lines are entry (admission) fees by default: the
-     * dashboard already records those as student entries.
+     * dashboard already records those as student entries. Either name covers
+     * every spelling of the section (دخوليات, ...): see JavaSaleLine.
      */
     public const ENTRY_SECTIONS = ['دخولية', 'entries'];
 
@@ -124,7 +126,6 @@ class JavaSalesExporter
     private function build(iterable $itemRows, array $invoiceDates, iterable $lines, array $excludedSections, ?CarbonInterface $newCurrencyFrom): array
     {
         $items = $this->items($itemRows);
-        $excluded = array_map(fn (string $section): string => mb_strtolower($this->normalize($section)), $excludedSections);
         $switchDay = $newCurrencyFrom?->toDateString();
 
         $this->stats = [
@@ -135,6 +136,7 @@ class JavaSalesExporter
 
         $groups = [];
         $dates = [];
+        $excluded = []; // item id => left out
         $dailyPrices = [];
 
         foreach ($lines as $line) {
@@ -158,7 +160,10 @@ class JavaSalesExporter
                 $dailyPrices[$day][] = $total / $quantity;
             }
 
-            if ($item['section'] !== null && in_array(mb_strtolower($item['section']), $excluded, true)) {
+            $itemId = (int) $line['lin_item_id'];
+            $excluded[$itemId] ??= JavaSaleLine::isExcluded($item['section'], $item['name'], $excludedSections);
+
+            if ($excluded[$itemId]) {
                 $this->stats['excluded_lines']++;
                 $this->stats['excluded_total'] += $converted;
 
