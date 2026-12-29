@@ -15,6 +15,8 @@ class ViewCashShift extends ViewRecord
             CashShiftResource::closeShiftAction(),
 
             CashShiftResource::printReportAction(),
+
+            CashShiftResource::deleteShiftAction(redirectToList: true),
         ];
     }
 }

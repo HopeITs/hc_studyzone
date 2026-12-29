@@ -308,6 +308,59 @@ class CashShift extends Model
     }
 
     /**
+     * Why this shift cannot be deleted, or null when it can. Only an open
+     * shift with nothing attached may go: no invoice of any status and no
+     * expense (the only records that point at a shift). A closed shift is
+     * a fixed record of the drawer and is kept.
+     */
+    public function deletionBlocker(): ?string
+    {
+        if (! $this->isOpen()) {
+            return __('finance.validation.shift_delete_closed');
+        }
+
+        if (LockedMonth::isLocked($this->opened_at)) {
+            return __('finance.validation.month_locked');
+        }
+
+        $invoices = $this->invoices()->count();
+        if ($invoices > 0) {
+            return __('finance.validation.shift_delete_has_invoices', ['count' => $invoices]);
+        }
+
+        $expenses = $this->expenses()->count();
+        if ($expenses > 0) {
+            return __('finance.validation.shift_delete_has_expenses', ['count' => $expenses]);
+        }
+
+        return null;
+    }
+
+    /**
+     * Delete an empty shift (see deletionBlocker). The row is locked and
+     * checked again inside the transaction, so nothing slips in between.
+     * The activity log records the deletion through the ActivityLog trait.
+     *
+     * @throws ValidationException when the shift is not empty, closed, or in a locked month.
+     */
+    public function deleteIfEmpty(): void
+    {
+        DB::transaction(function (): void {
+            /** @var self $shift */
+            $shift = static::query()->lockForUpdate()->findOrFail($this->id);
+
+            $blocker = $shift->deletionBlocker();
+            if ($blocker !== null) {
+                throw ValidationException::withMessages(['shift' => $blocker]);
+            }
+
+            $shift->delete();
+        });
+
+        $this->exists = false;
+    }
+
+    /**
      * Close the shift: snapshot the computed income/expenses, record the
      * counted cash and the difference against the expected drawer amount.
      * A closed shift is immutable; a non-zero difference requires a note.

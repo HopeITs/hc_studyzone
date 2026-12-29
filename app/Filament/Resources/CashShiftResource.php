@@ -325,6 +325,8 @@ class CashShiftResource extends Resource
                 self::closeShiftAction(),
 
                 self::printReportAction(),
+
+                self::deleteShiftAction(),
             ]);
     }
 
@@ -459,6 +461,58 @@ class CashShiftResource extends Resource
             ->visible(fn (CashShift $record): bool => ! $record->isOpen() && FinanceAccess::permits(UserPermission::PrintShiftReport));
     }
 
+    /**
+     * Shared "delete shift" action used on the table and the view page.
+     * General admin only, and only for an open shift with nothing attached
+     * (e.g. one opened by mistake); anything else is refused with the reason.
+     */
+    public static function deleteShiftAction(bool $redirectToList = false): Action
+    {
+        return Action::make('delete_shift')
+            ->label(__('finance.actions.delete_shift'))
+            ->icon('heroicon-o-trash')
+            ->color('danger')
+            ->visible(fn (CashShift $record): bool => $record->isOpen() && static::canDelete($record))
+            ->requiresConfirmation()
+            ->modalHeading(__('finance.actions.delete_shift'))
+            ->modalDescription(fn (CashShift $record): string => __('finance.messages.delete_shift_confirm', [
+                'center' => $record->center?->name ?? '-',
+                'date' => $record->opened_at->format('Y-m-d'),
+            ]))
+            ->modalSubmitActionLabel(__('finance.actions.delete_shift'))
+            ->action(function (CashShift $record, $livewire) use ($redirectToList): void {
+                // Server-side re-check: hiding the button is not enough.
+                if (! static::canDelete($record)) {
+                    Notification::make()
+                        ->title(__('finance.messages.not_allowed'))
+                        ->danger()
+                        ->send();
+
+                    return;
+                }
+
+                try {
+                    $record->deleteIfEmpty();
+                } catch (ValidationException $e) {
+                    Notification::make()
+                        ->title(collect($e->errors())->flatten()->first())
+                        ->danger()
+                        ->send();
+
+                    return;
+                }
+
+                Notification::make()
+                    ->title(__('finance.messages.shift_deleted'))
+                    ->success()
+                    ->send();
+
+                if ($redirectToList) {
+                    $livewire->redirect(static::getUrl('index'));
+                }
+            });
+    }
+
     /** Whether the signed-in user may open shifts (scoped to their own center or city). */
     public static function userManagesShifts(): bool
     {
@@ -497,6 +551,8 @@ class CashShiftResource extends Resource
 
     public static function canDelete(Model $record): bool
     {
-        return false;
+        // Only the general admin may delete a shift, and only an empty open
+        // one (CashShift::deleteIfEmpty checks that). No bulk delete.
+        return Auth::user()?->role === Roles::GeneralAdmin();
     }
 }

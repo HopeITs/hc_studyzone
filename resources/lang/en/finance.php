@@ -79,6 +79,7 @@ return [
     'actions' => [
         'open_shift' => 'Open Shift',
         'close_shift' => 'Close Shift',
+        'delete_shift' => 'Delete Shift',
         'add_item' => 'Add Item',
         'print_report' => 'Print Closing Report',
         'view_receipt' => 'View Receipt',
@@ -108,6 +109,8 @@ return [
         'backdated_shift_opened' => 'Backdated shift opened for :day',
         'not_allowed' => 'You are not allowed to perform this action',
         'close_shift_confirm' => 'Cash income and expenses will be snapshotted and the difference calculated. Closing a shift cannot be undone.',
+        'delete_shift_confirm' => 'The shift of center «:center» dated :date will be deleted for good. This is allowed only for an empty shift.',
+        'shift_deleted' => 'Shift deleted',
     ],
 
     // Dashboard widgets
@@ -135,6 +138,9 @@ return [
         'invalid_cost' => 'Cost cannot be negative',
         'no_open_shift' => 'This center has no open shift — open one first from the Cash & Shifts page.',
         'note_required_on_difference' => 'The difference is not zero — an explanatory note is required.',
+        'shift_delete_closed' => 'A closed shift cannot be deleted.',
+        'shift_delete_has_invoices' => 'The shift cannot be deleted: it has invoices (:count). Only an empty shift can be deleted.',
+        'shift_delete_has_expenses' => 'The shift cannot be deleted: it has expenses (:count). Only an empty shift can be deleted.',
     ],
 
 ];
