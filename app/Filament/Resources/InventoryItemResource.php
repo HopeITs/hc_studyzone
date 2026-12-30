@@ -618,13 +618,15 @@ class InventoryItemResource extends Resource
                 TextColumn::make('name')
                     ->label(__('inventory.fields.name'))
                     ->sortable()
-                    ->searchable(),
+                    ->searchable()
+                    ->toggleable(),
 
                 TextColumn::make('category')
                     ->label(__('inventory.fields.category'))
                     ->sortable()
                     ->searchable()
-                    ->placeholder('-'),
+                    ->placeholder('-')
+                    ->toggleable(),
 
                 TextColumn::make('unit')
                     ->label(__('inventory.fields.unit'))
@@ -637,12 +639,14 @@ class InventoryItemResource extends Resource
                         ])
                         : null)
                     ->badge()
-                    ->color('info'),
+                    ->color('info')
+                    ->toggleable(),
 
                 TextColumn::make('sale_price')
                     ->label(__('inventory.fields.sale_price'))
                     ->suffix(' SYP')
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
 
                 TextColumn::make('purchase_cost')
                     ->label(__('inventory.fields.purchase_cost'))
@@ -671,11 +675,13 @@ class InventoryItemResource extends Resource
                             default => 'success',
                         };
                     })
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
 
                 TextColumn::make('min_stock_threshold')
                     ->label(__('inventory.fields.min_stock_threshold'))
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
 
                 TextColumn::make('supplier')
                     ->label(__('inventory.fields.supplier'))
@@ -687,19 +693,22 @@ class InventoryItemResource extends Resource
                     ->label(__('inventory.fields.last_purchase_date'))
                     ->date('Y-m-d')
                     ->sortable()
-                    ->placeholder('-'),
+                    ->placeholder('-')
+                    ->toggleable(),
 
                 TextColumn::make('center.name')
                     ->label(__('inventory.fields.center'))
                     ->sortable()
-                    ->visible($isGeneralAdmin || $isCityAdmin),
+                    ->visible($isGeneralAdmin || $isCityAdmin)
+                    ->toggleable(),
 
                 IconColumn::make('is_active')
                     ->label(__('inventory.fields.is_active'))
                     ->boolean()
                     ->trueIcon('heroicon-o-check-circle')
                     ->falseIcon('heroicon-o-x-circle')
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
             ])
             ->filtersLayout(FiltersLayout::Modal)
             ->filtersFormColumns(3)

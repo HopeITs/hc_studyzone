@@ -23,6 +23,7 @@ use App\Models\LockedMonth;
 use App\Models\StudentEducation;
 use App\Models\StudentEntry;
 use App\Support\DiscountReasonField;
+use App\Support\FinanceAccess;
 use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -535,6 +536,8 @@ class EntryResource extends Resource
                     ->url(fn ($record) => EntryResource::getUrl('add-services', ['record' => $record]))
                     ->visible(fn (Model $record): bool => static::canEdit($record) && (bool) auth()->user()?->hasPermission(UserPermission::AddEntryService)),
 
+                static::printAction()->label(''),
+
                 EditAction::make()
                     ->label('')
                     ->authorize(fn (Model $record): bool => static::canEdit($record))
@@ -596,6 +599,25 @@ class EntryResource extends Resource
     public static function canView(Model $record): bool
     {
         return static::canViewAny();
+    }
+
+    /** Printing a visit's receipt follows the permission to print invoices. */
+    public static function canPrint(Model $record): bool
+    {
+        return static::canView($record) && FinanceAccess::permits(UserPermission::PrintInvoice);
+    }
+
+    /** Shared "print receipt" action used on the table and the view page. */
+    public static function printAction(): Action
+    {
+        return Action::make('print')
+            ->label(__('invoices.actions.print'))
+            ->tooltip(__('invoices.print.entry_title'))
+            ->icon('heroicon-o-printer')
+            ->color('gray')
+            ->url(fn (Model $record): string => route('entries.print', $record))
+            ->openUrlInNewTab()
+            ->visible(fn (Model $record): bool => static::canPrint($record));
     }
 
     public static function canEdit(Model $record): bool

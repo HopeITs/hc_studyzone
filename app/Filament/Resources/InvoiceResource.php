@@ -76,7 +76,7 @@ class InvoiceResource extends Resource
         $user = Auth::user();
 
         $query = parent::getEloquentQuery()
-            ->with(['center.city', 'user', 'student'])
+            ->with(['center.city', 'user', 'student', 'items.inventoryItem', 'items.service'])
             ->withCount('items');
 
         return match (true) {
@@ -387,12 +387,14 @@ class InvoiceResource extends Resource
                 TextColumn::make('number')
                     ->label(__('invoices.fields.number'))
                     ->sortable()
-                    ->searchable(),
+                    ->searchable()
+                    ->toggleable(),
 
                 TextColumn::make('beneficiary_name')
                     ->label(__('invoices.fields.beneficiary_name'))
                     ->sortable()
-                    ->searchable(),
+                    ->searchable()
+                    ->toggleable(),
 
                 TextColumn::make('status')
                     ->label(__('invoices.fields.status'))
@@ -403,28 +405,41 @@ class InvoiceResource extends Resource
                         InvoiceStatus::Unpaid => 'warning',
                         InvoiceStatus::Cancelled => 'danger',
                     })
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
 
                 TextColumn::make('total')
                     ->label(__('invoices.fields.total'))
                     ->formatStateUsing(fn ($state): string => number_format((int) $state).' SYP')
                     ->color('success')
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
 
                 TextColumn::make('discount')
                     ->label(__('invoices.fields.discount'))
                     ->formatStateUsing(fn ($state): string => number_format((int) $state).' SYP')
                     ->toggleable(),
 
+                TextColumn::make('items_summary')
+                    ->label(__('invoices.fields.items_summary'))
+                    ->state(fn (Invoice $record): array => $record->itemsSummary())
+                    ->listWithLineBreaks()
+                    ->limitList(3)
+                    ->expandableLimitedList()
+                    ->placeholder('-')
+                    ->toggleable(),
+
                 TextColumn::make('items_count')
                     ->label(__('invoices.fields.items_count'))
                     ->badge()
-                    ->color('info'),
+                    ->color('info')
+                    ->toggleable(),
 
                 TextColumn::make('center.name')
                     ->label(__('invoices.fields.center'))
                     ->sortable()
-                    ->visible($isGeneralAdmin || $user->role === Roles::CityAdmin()),
+                    ->visible($isGeneralAdmin || $user->role === Roles::CityAdmin())
+                    ->toggleable(),
 
                 TextColumn::make('user.name')
                     ->label(__('invoices.fields.user'))
@@ -434,7 +449,8 @@ class InvoiceResource extends Resource
                 TextColumn::make('created_at')
                     ->label(__('invoices.fields.created_at'))
                     ->dateTime('Y-m-d H:i')
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
             ])
             ->filtersLayout(FiltersLayout::Modal)
             ->filtersFormColumns(2)
@@ -471,6 +487,8 @@ class InvoiceResource extends Resource
             ->recordActions([
                 ViewAction::make()
                     ->label(__('invoices.actions.view')),
+
+                static::printAction(),
 
                 Action::make('collect')
                     ->label(__('invoices.actions.collect'))
@@ -535,6 +553,19 @@ class InvoiceResource extends Resource
                     ->authorize(fn (Invoice $record): bool => static::canEdit($record)),
             ])
             ->toolbarActions([]);
+    }
+
+    /** Shared "print" action used on the table and the view page: a receipt is for paid money only. */
+    public static function printAction(): Action
+    {
+        return Action::make('print')
+            ->label(__('invoices.actions.print'))
+            ->icon('heroicon-o-printer')
+            ->color('gray')
+            ->url(fn (Invoice $record): string => route('pos.invoice.print', $record))
+            ->openUrlInNewTab()
+            ->visible(fn (Invoice $record): bool => $record->status === InvoiceStatus::Paid
+                && FinanceAccess::permits(UserPermission::PrintInvoice, $record));
     }
 
     public static function getPages(): array

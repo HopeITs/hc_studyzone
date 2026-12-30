@@ -105,7 +105,7 @@
 </head>
 <body onload="window.print()">
     <div class="header">
-        <img src="{{ asset('sz.png') }}" alt="">
+        <img src="{{ asset('images/logo.png') }}" alt="">
         <div class="report-title">{{ __('finance.print.title') }}</div>
         <div class="center-name">{{ $shift->center?->name }}</div>
     </div>

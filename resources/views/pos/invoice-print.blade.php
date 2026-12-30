@@ -109,9 +109,10 @@
         }
     </style>
 </head>
-<body onload="window.print()">
+<body>
     <div class="header">
-        <img src="{{ asset('sz.png') }}" alt="">
+        @include('receipts.heading', ['auto' => $auto])
+        <img src="{{ asset('images/logo.png') }}" alt="">
         <div class="center-name">{{ $invoice->center?->name }}</div>
     </div>
 

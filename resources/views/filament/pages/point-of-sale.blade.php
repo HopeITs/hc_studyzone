@@ -508,6 +508,38 @@
                         </div>
                     </dl>
 
+                    {{-- Receipt heading: kept on this device, read by the print page --}}
+                    @if (\App\Support\FinanceAccess::permits(\App\Enums\UserPermission::PrintInvoice))
+                        <div
+                            wire:ignore
+                            x-data="{
+                                heading: @js(__('invoices.print.heading_default')),
+                                key: @js(\App\Support\ReceiptHeading::STORAGE_KEY),
+                                init() {
+                                    try { this.heading = localStorage.getItem(this.key) ?? this.heading } catch (e) {}
+                                },
+                                save() {
+                                    try { localStorage.setItem(this.key, this.heading.trim()) } catch (e) {}
+                                },
+                            }"
+                        >
+                            <label for="pos-receipt-heading" class="mb-2 block text-sm font-medium text-gray-950 dark:text-white">
+                                {{ __('invoices.print.heading') }}
+                            </label>
+                            <x-filament::input.wrapper>
+                                <x-filament::input
+                                    id="pos-receipt-heading"
+                                    type="text"
+                                    maxlength="120"
+                                    autocomplete="off"
+                                    x-model="heading"
+                                    x-on:input="save()"
+                                    placeholder="{{ __('invoices.print.heading_placeholder') }}"
+                                />
+                            </x-filament::input.wrapper>
+                        </div>
+                    @endif
+
                     {{-- Buttons --}}
                     <div class="grid gap-2">
                         <x-filament::button

@@ -12,6 +12,7 @@ use App\Filament\Widgets\NewStudentsChart;
 use App\Filament\Widgets\StudentGenderChart;
 use App\Enums\UserPermission;
 use App\Filament\Resources\StudentResource;
+use App\Http\Controllers\EntryPrintController;
 use App\Http\Controllers\ExpenseReceiptController;
 use App\Http\Controllers\FinanceDailySummaryController;
 use App\Http\Controllers\InvoicePrintController;
@@ -37,6 +38,9 @@ Route::get('/clear-cache', function () {
 Route::group(['middleware' => ['auth', EnsureUserIsActive::class]], function () {
     Route::get('/invoices/{invoice}/print', InvoicePrintController::class)
         ->name('pos.invoice.print');
+
+    Route::get('/entries/{entry}/receipt', EntryPrintController::class)
+        ->name('entries.print');
 
     Route::get('/cash-shifts/{shift}/print', ShiftReportPrintController::class)
         ->name('cash-shifts.print');

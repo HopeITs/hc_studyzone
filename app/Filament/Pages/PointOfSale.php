@@ -795,7 +795,7 @@ class PointOfSale extends Page
         $this->clearCart();
 
         if ($collect && FinanceAccess::permits(UserPermission::PrintInvoice, $invoice)) {
-            $this->dispatch('pos-open-print', url: route('pos.invoice.print', $invoice));
+            $this->dispatch('pos-open-print', url: route('pos.invoice.print', ['invoice' => $invoice, 'auto' => 1]));
         }
     }
 
@@ -860,7 +860,7 @@ class PointOfSale extends Page
             ->send();
 
         if (FinanceAccess::permits(UserPermission::PrintInvoice, $invoice)) {
-            $this->dispatch('pos-open-print', url: route('pos.invoice.print', $invoice));
+            $this->dispatch('pos-open-print', url: route('pos.invoice.print', ['invoice' => $invoice, 'auto' => 1]));
         }
     }
 
