@@ -18,8 +18,8 @@ use Illuminate\Support\Facades\DB;
  *
  * Where the dashboard already holds a sale, it is the dashboard's and the
  * import leaves it out, so the finance report counts it once; older days
- * have only the Java record. A service (printing, internet, ...) goes by its
- * day. A monthly subscription goes by the day the center began registering
+ * have only the Java record. A service (printing, internet, paper, ...) goes
+ * by its day. A monthly subscription goes by the day the center began registering
  * subscriptions on the dashboard: the two systems may date the same
  * subscription differently.
  */
@@ -28,6 +28,9 @@ class JavaSalesPreview
     private const NAMES_SHOWN = 6;
 
     public const SUBSCRIPTION = 'subscription';
+
+    /** services.reference_column_name of paper, cardboard and other sheets (spelled so in the data). */
+    private const STATIONERY = 'stationary';
 
     /** Counted together: the old POS did not tell a plotter from a printer. */
     private const SAME_KIND = ['use_plotter' => 'use_printer'];
@@ -159,14 +162,14 @@ class JavaSalesPreview
             ->where('invoices.center_id', $centerId)
             ->where('invoices.status', InvoiceStatus::Paid->value)
             ->whereBetween('invoices.created_at', $range)
-            ->whereNotNull('services.reference_column_name')
-            ->groupByRaw("{$prefix}services.reference_column_name, DATE({$prefix}invoices.created_at)")
-            ->selectRaw("{$prefix}services.reference_column_name as kind, DATE({$prefix}invoices.created_at) as sale_day, SUM({$prefix}invoice_items.line_total) as total")
+            ->groupByRaw("{$prefix}services.reference_column_name, {$prefix}services.name, DATE({$prefix}invoices.created_at)")
+            ->selectRaw("{$prefix}services.reference_column_name as reference, {$prefix}services.name as name, DATE({$prefix}invoices.created_at) as sale_day, SUM({$prefix}invoice_items.line_total) as total")
             ->get();
 
         foreach ($services as $row) {
-            $kind = self::SAME_KIND[$row->kind] ?? $row->kind;
-            $sales[$kind][$row->sale_day] = ($sales[$kind][$row->sale_day] ?? 0) + (int) $row->total;
+            foreach (self::dashboardKinds($row->reference, (string) $row->name) as $kind) {
+                $sales[$kind][$row->sale_day] = ($sales[$kind][$row->sale_day] ?? 0) + (int) $row->total;
+            }
         }
 
         // From the start, not from $from: the first subscription ever is what
@@ -192,6 +195,24 @@ class JavaSalesPreview
         }
 
         return $sales;
+    }
+
+    /**
+     * Every kind() a dashboard service answers for. Paper and cardboard share
+     * one reference there, so they are told apart by name and size; an old
+     * item without a size matches any size.
+     *
+     * @return list<string>
+     */
+    private static function dashboardKinds(?string $reference, string $name): array
+    {
+        $isStationery = $reference === null || $reference === self::STATIONERY;
+        $kind = $isStationery ? JavaSaleLine::serviceReference($name) : (self::SAME_KIND[$reference] ?? $reference);
+
+        return $kind === null ? [] : array_values(array_unique([
+            $kind,
+            preg_replace('/^(paper|cardboard)_a\d$/', '$1', $kind),
+        ]));
     }
 
     /** @return array<string, int> day => what the dashboard itself sold of stock items that day (Java imports left out) */

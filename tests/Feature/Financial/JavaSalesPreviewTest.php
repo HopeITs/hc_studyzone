@@ -126,6 +126,73 @@ function dashboardInternetDay(Center $center): void
     StudentEntry::query()->whereKey($entry->id)->update(['daily_admission_fee' => 100]);
 }
 
+it('tells blank paper and cardboard from prints and other goods', function (string $name, ?string $kind) {
+    expect(JavaSaleLine::serviceReference($name))->toBe($kind);
+})->with([
+    ['ورق A4 ابيض 2 ل.س.ج', 'paper_a4'],
+    ['ورق ابيض A4', 'paper_a4'],
+    ['ورق A5ابيض 1 لٍ.س.ج', 'paper_a5'],
+    ['ورق ابيض', 'paper'],
+    ['ورق', 'paper'],
+    ['كرتون كونسون A0 ابيض 100 ل.س.ج', 'cardboard_a0'],
+    ['كرتون A3', 'cardboard_a3'],
+    ['A4', 'paper_a4'],
+    ["\u{0650}A4", 'paper_a4'],   // a stray vowel mark, as one center typed it
+    ['A4 1 ل.س ج', 'paper_a4'],
+    ['كرتون (صور) A0 ابيض 200 ل.س.ج', 'use_printer'],
+    ['رول متر (كتابة) ابيض 150 ل.س.ج', 'use_printer'],
+    ['مسند ورق 150 ل.س.ج', null],
+    ['ورق ميليمتري 10 ل.س.ج', null],
+    ['ورقة زبدة', null],
+    ['دفتر 180 ورقة كبير 200 ل.س ج', null],
+    ['ممحاة كرتون 30 ل.س.ج', null],
+    ['رول بركات 30 ل.س.ج', null],
+]);
+
+it('leaves to the dashboard the paper and cardboard it already sold that day', function () {
+    $center = testCenter();
+    $category = ServiceCategory::create(['name' => 'خدمة ورقية', 'unit' => 'paper']);
+
+    Invoice::withoutLockedMonthGuard(fn () => InvoiceItem::withoutLockedMonthGuard(function () use ($center, $category) {
+        $invoice = Invoice::create([
+            'center_id' => $center->id, 'number' => Invoice::nextNumberFor($center->id), 'status' => InvoiceStatus::Paid, 'beneficiary_name' => 'طالب',
+            'discount' => 0, 'total' => 110, 'created_at' => '2024-05-10 12:00:00', 'updated_at' => '2024-05-10 12:00:00',
+        ]);
+
+        foreach (['ورق ابيض A4' => 10, 'كرتون كونسون A0' => 100] as $name => $price) {
+            $service = Service::create(['name' => $name, 'category_id' => $category->id, 'reference_column_name' => 'stationary', 'is_active' => true]);
+            InvoiceItem::query()->insert([
+                'invoice_id' => $invoice->id, 'service_id' => $service->id, 'quantity' => 1, 'unit_price' => $price, 'line_total' => $price,
+            ]);
+        }
+    }));
+
+    $path = tempnam(sys_get_temp_dir(), 'java-paper').'.xlsx';
+    JavaSalesSheet::write($path, [
+        [501, '2024-05-10 08:00', 'قرطاسية', 'ورق A4 ابيض 2 ل.س.ج', 5, 2, 10],
+        [501, '2024-05-10 08:00', 'قرطاسية', 'كرتون كونسون A0 ابيض 100 ل.س.ج', 1, 100, 100],
+        [501, '2024-05-10 08:00', 'طباعة', 'A4', 3, 1, 3],
+        // Not sold on the dashboard that day: another size, and other stationery.
+        [501, '2024-05-10 08:00', 'قرطاسية', 'كرتون A1 ابيض 100 ل.س.ج', 2, 100, 200],
+        [501, '2024-05-10 08:00', 'قرطاسية', 'قلم حبر', 1, 50, 50],
+        // A day the dashboard sold no paper.
+        [502, '2024-05-11 08:00', 'قرطاسية', 'ورق A4 ابيض 2 ل.س.ج', 7, 2, 14],
+    ]);
+
+    $preview = app(JavaSalesImporter::class)->preview($path, $center->id);
+
+    expect($preview['on_dashboard_total'])->toBe(113)
+        ->and($preview['imported_total'])->toBe(264);
+
+    $importer = app(JavaSalesImporter::class);
+    $result = $importer->import($path, $center->id, null);
+
+    expect($importer->errors)->toBe([])
+        ->and($result['dashboard_lines'])->toBe(3)
+        ->and(Invoice::where('legacy_key', 'java:501')->firstOrFail()->total)->toBe(250)
+        ->and(Invoice::where('legacy_key', 'java:502')->firstOrFail()->total)->toBe(14);
+});
+
 it('leaves to the dashboard the services it already sold that day', function () {
     $center = testCenter();
     dashboardInternetDay($center);

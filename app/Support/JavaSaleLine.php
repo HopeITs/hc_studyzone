@@ -25,12 +25,20 @@ final class JavaSaleLine
 
     /** services.reference_column_name => the item names the centers used for it. */
     private const SERVICES = [
-        'use_printer' => '/طباع|(?<!\pL)وجه|^a4/u',
+        // «كرتون (صور) A0» and «رول متر» are plotter prints, not cardboard.
+        'use_printer' => '/طباع|(?<!\pL)وجه|^رول متر|\((صور|كتابه)\)/u',
         'use_internet' => '/انترن|(?<!\pL)(ال)?نت(?!\pL)/u',
         'use_drawer' => '/مرسم/u',
         'use_mecrator' => '/مي?كرا?تور/u',
         'reservation' => '/قاعه/u',
     ];
+
+    /**
+     * Blank paper and cardboard, sold by the sheet. The whole name must match:
+     * «مسند ورق» or «ورق ميليمتري» are other goods. A bare «A4» is blank paper:
+     * the centers that used it named their prints «وجه» or «طباعة».
+     */
+    private const SHEETS = '/^(?:ورق|(?<cardboard>كرتون)|(?=a\d))(?: (?:ابيض|كونسون|كانسون))*(?: ?(?<size>a\d))?(?: ?ابيض)?(?: [\d.]+)?(?: ?ل\.? ?س\.? ?ج?\.?)?$/u';
 
     /**
      * Whether the import leaves this line out, given the chosen sections.
@@ -58,10 +66,15 @@ final class JavaSaleLine
         return $section !== '' && in_array($section, $excluded, true);
     }
 
-    /** The dashboard service this item was, or null when it is not a service. */
+    /**
+     * The dashboard service this item was, or null when it is not a service:
+     * a services.reference_column_name, or for blank sheets paper or
+     * cardboard, with the size when the name gives one (paper_a4).
+     */
     public static function serviceReference(string $name): ?string
     {
-        $name = InventoryCategory::normalize($name);
+        // One center typed a stray vowel mark before «A4».
+        $name = InventoryCategory::normalize(preg_replace('/\p{Mn}+/u', '', $name));
 
         if (self::isEntryName($name) || preg_match(self::PERSON_NAME, $name) === 1) {
             return null;
@@ -71,6 +84,12 @@ final class JavaSaleLine
             if (preg_match($pattern, $name) === 1) {
                 return $reference;
             }
+        }
+
+        if (preg_match(self::SHEETS, $name, $sheet, PREG_UNMATCHED_AS_NULL) === 1) {
+            $kind = isset($sheet['cardboard']) ? 'cardboard' : 'paper';
+
+            return isset($sheet['size']) ? $kind.'_'.$sheet['size'] : $kind;
         }
 
         return null;
