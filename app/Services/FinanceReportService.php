@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Enums\EntryType;
 use App\Enums\ExpenseType;
 use App\Enums\InvoiceStatus;
+use App\Models\CashShift;
 use App\Support\MonthlySubscription;
 use App\Support\PosCatalog;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -325,7 +326,10 @@ class FinanceReportService
      * Rows are gross line totals; invoice discounts are reported apart, so
      * gross - discounts equals the income in unifiedTotals().
      *
-     * @param  array{from?: ?string, to?: ?string, center_ids?: int[]}  $filters
+     * With a shift it lists exactly the invoices and visits that shift counts,
+     * instead of a date range, so the two can be read side by side.
+     *
+     * @param  array{from?: ?string, to?: ?string, center_ids?: int[], shift?: CashShift}  $filters
      * @return array{
      *     groups: list<array{name: string, rows: list<object{name: string, unit: string, price: ?int, quantity: int, total: int}>, quantity: int, total: int}>,
      *     entries: array{count: int, total: int, free: int},
@@ -542,7 +546,11 @@ class FinanceReportService
             ? "SUM(CASE WHEN {$prefix}student_entries.monthly_status = ? THEN COALESCE({$prefix}student_entries.monthly_admission_fee, 0) ELSE 0 END)"
             : '0';
 
-        $rows = DB::table('student_entries')
+        $entries = $filters['shift'] !== null
+            ? $filters['shift']->countedEntries()->toBase()
+            : DB::table('student_entries');
+
+        $rows = $entries
             ->when($filters['from'] !== null, fn (Builder $q) => $q->where('student_entries.entry_time', '>=', $filters['from'].' 00:00:00'))
             ->when($filters['to'] !== null, fn (Builder $q) => $q->where('student_entries.entry_time', '<=', $filters['to'].' 23:59:59'))
             ->when($filters['center_ids'] !== [], fn (Builder $q) => $q->whereIn('student_entries.center_id', $filters['center_ids']))
@@ -590,6 +598,7 @@ class FinanceReportService
 
         return DB::table('invoices')
             ->where('invoices.status', InvoiceStatus::Paid->value)
+            ->when($filters['shift'] !== null, fn (Builder $q) => $q->whereIn('invoices.id', $filters['shift']->countedInvoices()->select('id')->toBase()))
             ->when($filters['from'] !== null, fn (Builder $q) => $q->whereRaw("DATE({$prefix}invoices.created_at) >= ?", [$filters['from']]))
             ->when($filters['to'] !== null, fn (Builder $q) => $q->whereRaw("DATE({$prefix}invoices.created_at) <= ?", [$filters['to']]))
             ->when($filters['center_ids'] !== [], fn (Builder $q) => $q->whereIn('invoices.center_id', $filters['center_ids']));
@@ -597,7 +606,7 @@ class FinanceReportService
 
     /**
      * @param  array<string, mixed>  $filters
-     * @return array{from: ?string, to: ?string, center_ids: int[], movement: string, category: ?string}
+     * @return array{from: ?string, to: ?string, center_ids: int[], movement: string, category: ?string, shift: ?CashShift}
      */
     protected function normalizeFilters(array $filters): array
     {
@@ -607,6 +616,7 @@ class FinanceReportService
             'center_ids' => array_map(intval(...), $filters['center_ids'] ?? []),
             'movement' => $filters['movement'] ?? 'all',
             'category' => $filters['category'] ?? null,
+            'shift' => $filters['shift'] ?? null,
         ];
     }
 

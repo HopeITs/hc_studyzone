@@ -13,6 +13,8 @@ class ViewInvoice extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            InvoiceResource::printAction(),
+
             EditAction::make()
                 ->visible(fn () => InvoiceResource::canEdit($this->getRecord())),
         ];

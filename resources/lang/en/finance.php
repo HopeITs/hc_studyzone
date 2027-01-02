@@ -73,6 +73,57 @@ return [
         'shift_details' => 'Shift Details',
         'live_values' => 'Live Values (Open Shift)',
         'snapshot_values' => 'Closing Snapshot',
+        'original_counted_cash' => 'Original counted cash',
+        'correction_note' => 'Correction reason',
+        'corrected_by' => 'Corrected by',
+        'corrected_at' => 'Corrected at',
+        'corrected_counted_cash' => 'Correct counted cash',
+        'counted_cash_corrected' => 'Corrected from :from to :to',
+    ],
+
+    // Shift details page
+    'details' => [
+        'comparison' => 'Compared with the financial report',
+        'comparison_day' => "The center's financial report on :from",
+        'comparison_period' => "The center's financial report from :from to :to",
+        'matches' => 'The shift matches the financial report',
+        'differs' => 'The shift and the financial report differ',
+        'line' => 'Line',
+        'in_shift' => 'In the shift',
+        'in_report' => 'In the report',
+        'lines' => [
+            'invoices' => 'Invoices',
+            'admissions' => 'Entries and subscriptions',
+            'expenses' => 'Expenses',
+            'net' => 'Net',
+        ],
+        'differences' => 'Records found in only one of them',
+        'where' => 'Found in',
+        'only_report_shift' => 'Report only — belongs to shift no. :shift',
+        'only_report' => 'Report only — outside this shift',
+        'only_shift' => "Shift only — dated outside the report's days",
+        'kind' => 'Kind',
+        'kinds' => [
+            'invoices' => 'Invoice',
+            'admissions' => 'Entry',
+            'subscriptions' => 'Monthly subscription',
+            'expenses' => 'Expense',
+        ],
+        'changed_after_close' => 'Records of this shift changed after it was closed: the net of the current records differs from the closing values by :amount.',
+        'sold' => 'Sold during the shift',
+        'invoices' => 'Invoices',
+        'admissions' => 'Entries',
+        'subscriptions' => 'Registered monthly subscriptions',
+        'expenses' => 'Expenses',
+        'empty' => 'None',
+        'no_shift_invoice' => 'No shift, counted by its time',
+        'time' => 'Time',
+        'number' => 'Number',
+        'name' => 'Name',
+        'contents' => 'Contents',
+        'admission_type' => 'Entry type',
+        'amount' => 'Amount',
+        'count_total' => ':count — :total',
     ],
 
     // Actions
@@ -81,8 +132,10 @@ return [
         'close_shift' => 'Close Shift',
         'delete_shift' => 'Delete Shift',
         'add_item' => 'Add Item',
+        'view_details' => 'Shift Details',
         'print_report' => 'Print Closing Report',
         'view_receipt' => 'View Receipt',
+        'correct_counted_cash' => 'Correct counted cash',
     ],
 
     // Shift closing report (print view)
@@ -111,6 +164,8 @@ return [
         'close_shift_confirm' => 'Cash income and expenses will be snapshotted and the difference calculated. Closing a shift cannot be undone.',
         'delete_shift_confirm' => 'The shift of center «:center» dated :date will be deleted for good. This is allowed only for an empty shift.',
         'shift_deleted' => 'Shift deleted',
+        'correct_counted_cash_hint' => 'For a number typed wrong at the close (e.g. in the old pound). Income and expenses stay as they are; only the difference is recalculated. The original number and the reason are kept and shown on the shift and its close report.',
+        'counted_cash_corrected' => 'Counted cash corrected',
     ],
 
     // Dashboard widgets
@@ -141,6 +196,9 @@ return [
         'shift_delete_closed' => 'A closed shift cannot be deleted.',
         'shift_delete_has_invoices' => 'The shift cannot be deleted: it has invoices (:count). Only an empty shift can be deleted.',
         'shift_delete_has_expenses' => 'The shift cannot be deleted: it has expenses (:count). Only an empty shift can be deleted.',
+        'correction_reason_required' => 'Write the reason for the correction.',
+        'counted_cash_negative' => 'Counted cash cannot be negative.',
+        'correct_open_shift' => 'The shift is still open — close it first.',
     ],
 
 ];

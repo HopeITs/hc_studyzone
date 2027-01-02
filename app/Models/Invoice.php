@@ -76,6 +76,19 @@ class Invoice extends Model
     }
 
     /**
+     * What was sold, one short text per line («شاي × 2»), for lists.
+     *
+     * @return list<string>
+     */
+    public function itemsSummary(): array
+    {
+        return $this->items
+            ->map(fn (InvoiceItem $item): string => ($item->inventoryItem?->name ?? $item->service?->name ?? '-').' × '.$item->quantity)
+            ->values()
+            ->all();
+    }
+
+    /**
      * Next sequential invoice number for a center.
      * Call inside a transaction when creating, so two cashiers
      * cannot take the same number (the unique index is the backstop).

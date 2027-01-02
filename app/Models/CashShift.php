@@ -9,6 +9,7 @@ use App\Enums\InvoiceStatus;
 use App\Support\MonthlySubscription;
 use App\Traits\ActivityLog;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -34,7 +35,9 @@ class CashShift extends Model
         'cash_income' => 'integer',
         'expenses_total' => 'integer',
         'counted_cash' => 'integer',
+        'original_counted_cash' => 'integer',
         'difference' => 'integer',
+        'corrected_at' => 'datetime',
     ];
 
     public function center(): BelongsTo
@@ -45,6 +48,12 @@ class CashShift extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** The general admin who last corrected the counted cash, if any. */
+    public function corrector(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'corrected_by');
     }
 
     public function invoices(): HasMany
@@ -71,35 +80,47 @@ class CashShift extends Model
         );
     }
 
+    protected function computedInvoiceIncome(): Attribute
+    {
+        return Attribute::make(
+            get: fn (): int => (int) $this->countedInvoices()->sum('total'),
+        );
+    }
+
     /**
-     * Paid invoices only — cancelled/unpaid money never entered the drawer.
+     * The paid invoices whose money this shift counts — cancelled/unpaid money
+     * never entered the drawer. The shift's totals and its details page both
+     * read from here, so they always agree.
      *
      * Besides the shift's own invoices, it takes the paid entry invoices
      * (services added on the entry screens: internet, drawing room,
      * printing…) that were made while no shift was open, so they have no
      * shift: they count in the shift whose time covers them.
+     *
+     * @return Builder<Invoice>
      */
-    protected function computedInvoiceIncome(): Attribute
+    public function countedInvoices(): Builder
     {
-        return Attribute::make(
-            get: function (): int {
-                [$from, $to, $fromInclusive] = $this->admissionWindow();
+        [$from, $to, $fromInclusive] = $this->admissionWindow();
 
-                $linked = (int) $this->invoices()
-                    ->where('status', InvoiceStatus::Paid->value)
-                    ->sum('total');
-
-                $unlinkedEntryInvoices = (int) Invoice::query()
+        return Invoice::query()
+            ->where('status', InvoiceStatus::Paid->value)
+            ->where(fn (Builder $query) => $query
+                ->where('shift_id', $this->getKey())
+                ->orWhere(fn (Builder $query) => $query
                     ->where('center_id', $this->center_id)
                     ->whereNull('shift_id')
                     ->whereNotNull('entry_id')
-                    ->where('status', InvoiceStatus::Paid->value)
                     ->where('created_at', $fromInclusive ? '>=' : '>', $from)
-                    ->where('created_at', '<=', $to)
-                    ->sum('total');
+                    ->where('created_at', '<=', $to)));
+    }
 
-                return $linked + $unlinkedEntryInvoices;
-            },
+    protected function computedSubscriptionIncome(): Attribute
+    {
+        return Attribute::make(
+            get: fn (): int => Schema::hasTable('student_subscriptions')
+                ? (int) $this->countedSubscriptions()->sum('amount')
+                : 0,
         );
     }
 
@@ -108,25 +129,18 @@ class CashShift extends Model
      * open. A subscription is paid on its start day, so one that started
      * before the shift's day is an old payment entered late: its money never
      * entered this drawer.
+     *
+     * @return Builder<StudentSubscription>
      */
-    protected function computedSubscriptionIncome(): Attribute
+    public function countedSubscriptions(): Builder
     {
-        return Attribute::make(
-            get: function (): int {
-                if (! Schema::hasTable('student_subscriptions')) {
-                    return 0;
-                }
+        [$from, $to, $fromInclusive] = $this->admissionWindow();
 
-                [$from, $to, $fromInclusive] = $this->admissionWindow();
-
-                return (int) DB::table('student_subscriptions')
-                    ->where('center_id', $this->center_id)
-                    ->where('created_at', $fromInclusive ? '>=' : '>', $from)
-                    ->where('created_at', '<=', $to)
-                    ->whereDate('starts_on', '>=', $this->opened_at->toDateString())
-                    ->sum('amount');
-            },
-        );
+        return StudentSubscription::query()
+            ->where('center_id', $this->center_id)
+            ->where('created_at', $fromInclusive ? '>=' : '>', $from)
+            ->where('created_at', '<=', $to)
+            ->whereDate('starts_on', '>=', $this->opened_at->toDateString());
     }
 
     /**
@@ -138,12 +152,8 @@ class CashShift extends Model
     {
         return Attribute::make(
             get: function (): int {
-                [$from, $to, $fromInclusive] = $this->admissionWindow();
-
-                $row = DB::table('student_entries')
-                    ->where('center_id', $this->center_id)
-                    ->where('entry_time', $fromInclusive ? '>=' : '>', $from)
-                    ->where('entry_time', '<=', $to)
+                $row = $this->countedEntries()
+                    ->toBase()
                     ->selectRaw(
                         'COALESCE(SUM(COALESCE(daily_admission_fee, 0)), 0) AS daily_fees,'
                         .' COALESCE(SUM(CASE WHEN monthly_status = ? THEN COALESCE(monthly_admission_fee, 0) ELSE 0 END), 0) AS monthly_fees',
@@ -154,6 +164,21 @@ class CashShift extends Model
                 return (int) $row->daily_fees + (int) $row->monthly_fees;
             },
         );
+    }
+
+    /**
+     * The visits of the shift's center during the shift, paying or not.
+     *
+     * @return Builder<StudentEntry>
+     */
+    public function countedEntries(): Builder
+    {
+        [$from, $to, $fromInclusive] = $this->admissionWindow();
+
+        return StudentEntry::query()
+            ->where('center_id', $this->center_id)
+            ->where('entry_time', $fromInclusive ? '>=' : '>', $from)
+            ->where('entry_time', '<=', $to);
     }
 
     /**
@@ -413,5 +438,65 @@ class CashShift extends Model
             // Keep the in-memory instance in sync with what was persisted.
             $this->setRawAttributes($shift->getAttributes(), true);
         });
+    }
+
+    /**
+     * Correct the counted cash of a closed shift (a number typed wrong, e.g.
+     * in the old pound). Income and expenses stay as they were snapshotted at
+     * the close; only the counted cash and the difference change.
+     *
+     * The first number ever typed is kept in original_counted_cash, so a
+     * second correction never loses it; the reason is required.
+     *
+     * @throws ValidationException when the shift is open, its month is locked, or no reason is given.
+     */
+    public function correctCountedCash(int $countedCash, string $reason, int $correctedBy): void
+    {
+        if (trim($reason) === '') {
+            throw ValidationException::withMessages([
+                'correction_note' => __('finance.validation.correction_reason_required'),
+            ]);
+        }
+
+        if ($countedCash < 0) {
+            throw ValidationException::withMessages([
+                'counted_cash' => __('finance.validation.counted_cash_negative'),
+            ]);
+        }
+
+        DB::transaction(function () use ($countedCash, $reason, $correctedBy): void {
+            /** @var self $shift Fresh, locked row so two corrections cannot cross. */
+            $shift = static::query()->lockForUpdate()->findOrFail($this->id);
+
+            if ($shift->isOpen()) {
+                throw ValidationException::withMessages([
+                    'shift' => __('finance.validation.correct_open_shift'),
+                ]);
+            }
+
+            if (LockedMonth::isLocked($shift->opened_at) || LockedMonth::isLocked($shift->closed_at)) {
+                throw ValidationException::withMessages([
+                    'shift' => __('finance.validation.month_locked'),
+                ]);
+            }
+
+            $expectedCash = (int) $shift->opening_cash + (int) $shift->cash_income - (int) $shift->expenses_total;
+
+            $shift->forceFill([
+                'original_counted_cash' => $shift->original_counted_cash ?? $shift->counted_cash,
+                'counted_cash' => $countedCash,
+                'difference' => $countedCash - $expectedCash,
+                'correction_note' => trim($reason),
+                'corrected_by' => $correctedBy,
+                'corrected_at' => now(),
+            ])->save();
+
+            $this->setRawAttributes($shift->getAttributes(), true);
+        });
+    }
+
+    public function wasCorrected(): bool
+    {
+        return $this->corrected_at !== null;
     }
 }

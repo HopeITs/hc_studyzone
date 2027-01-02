@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Enums\CashShiftStatus;
-use App\Enums\InvoiceStatus;
 use App\Enums\Roles;
 use App\Enums\UserPermission;
 use App\Models\CashShift;
@@ -21,7 +20,7 @@ class ShiftReportPrintController extends Controller
 
         $user = Auth::user();
 
-        $shift->load(['center', 'user']);
+        $shift->load(['center', 'user', 'corrector']);
 
         $allowed = match (true) {
             $user->role === Roles::GeneralAdmin(),
@@ -40,9 +39,7 @@ class ShiftReportPrintController extends Controller
         // Only closed shifts have a final snapshot worth printing.
         abort_if($shift->status !== CashShiftStatus::Closed, 404);
 
-        $invoicesCount = $shift->invoices()
-            ->where('status', InvoiceStatus::Paid->value)
-            ->count();
+        $invoicesCount = $shift->countedInvoices()->count();
 
         return view('cash-shifts.close-report', [
             'shift' => $shift,

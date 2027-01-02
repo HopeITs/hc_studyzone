@@ -37,6 +37,12 @@ class StudentEntry extends Model
         return $this->belongsTo(Center::class);
     }
 
+    /** Who recorded the visit. */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
     public function discountReason(): BelongsTo
     {
         return $this->belongsTo(DiscountReason::class);

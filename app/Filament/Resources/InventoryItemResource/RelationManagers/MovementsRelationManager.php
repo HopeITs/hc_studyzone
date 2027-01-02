@@ -27,7 +27,8 @@ class MovementsRelationManager extends RelationManager
                 TextColumn::make('created_at')
                     ->label(__('inventory.fields.created_at'))
                     ->dateTime('Y-m-d H:i')
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
 
                 TextColumn::make('type')
                     ->label(__('inventory.fields.type'))
@@ -38,7 +39,8 @@ class MovementsRelationManager extends RelationManager
                         StockMovementType::Sale => 'info',
                         StockMovementType::Adjustment => 'warning',
                         StockMovementType::TeamAllocation => 'gray',
-                    }),
+                    })
+                    ->toggleable(),
 
                 TextColumn::make('quantity')
                     ->label(__('inventory.fields.quantity'))
@@ -46,26 +48,31 @@ class MovementsRelationManager extends RelationManager
                     ->description(fn ($record) => $record->pack_quantity !== null
                         ? $record->pack_quantity.' '.($this->getOwnerRecord()->purchase_unit?->label() ?? '').' × '.$record->units_per_pack
                         : null)
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
 
                 TextColumn::make('cost')
                     ->label(__('inventory.fields.cost'))
                     ->suffix(' SYP')
-                    ->placeholder('-'),
+                    ->placeholder('-')
+                    ->toggleable(),
 
                 TextColumn::make('user.name')
                     ->label(__('inventory.fields.user'))
-                    ->placeholder('-'),
+                    ->placeholder('-')
+                    ->toggleable(),
 
                 TextColumn::make('invoice_id')
                     ->label(__('inventory.fields.invoice'))
                     ->formatStateUsing(fn ($state) => __('inventory.fields.invoice').' #'.$state)
-                    ->placeholder('-'),
+                    ->placeholder('-')
+                    ->toggleable(),
 
                 TextColumn::make('note')
                     ->label(__('inventory.fields.note'))
                     ->limit(50)
-                    ->placeholder('-'),
+                    ->placeholder('-')
+                    ->toggleable(),
             ])
             // Read-only log: movements are created from item actions only.
             ->headerActions([])

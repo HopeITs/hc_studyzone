@@ -73,6 +73,57 @@ return [
         'shift_details' => 'تفاصيل الوردية',
         'live_values' => 'القيم الحالية (وردية مفتوحة)',
         'snapshot_values' => 'قيم الإغلاق',
+        'original_counted_cash' => 'النقد المعدود الأصلي',
+        'correction_note' => 'سبب التصحيح',
+        'corrected_by' => 'صحّحه',
+        'corrected_at' => 'وقت التصحيح',
+        'corrected_counted_cash' => 'النقد المعدود الصحيح',
+        'counted_cash_corrected' => 'صُحّح من :from إلى :to',
+    ],
+
+    // Shift details page
+    'details' => [
+        'comparison' => 'المقارنة مع التقرير المالي',
+        'comparison_day' => 'التقرير المالي للمركز في يوم :from',
+        'comparison_period' => 'التقرير المالي للمركز من :from إلى :to',
+        'matches' => 'الوردية مطابقة للتقرير المالي',
+        'differs' => 'يوجد فرق بين الوردية والتقرير المالي',
+        'line' => 'البند',
+        'in_shift' => 'في الوردية',
+        'in_report' => 'في التقرير',
+        'lines' => [
+            'invoices' => 'الفواتير',
+            'admissions' => 'الدخوليات والاشتراكات',
+            'expenses' => 'المصاريف',
+            'net' => 'الصافي',
+        ],
+        'differences' => 'السجلات الموجودة في واحد منهما فقط',
+        'where' => 'أين يوجد',
+        'only_report_shift' => 'في التقرير فقط — ضمن الوردية رقم :shift',
+        'only_report' => 'في التقرير فقط — خارج هذه الوردية',
+        'only_shift' => 'في الوردية فقط — تاريخه خارج أيام التقرير',
+        'kind' => 'النوع',
+        'kinds' => [
+            'invoices' => 'فاتورة',
+            'admissions' => 'دخولية',
+            'subscriptions' => 'اشتراك شهري',
+            'expenses' => 'مصروف',
+        ],
+        'changed_after_close' => 'تغيّرت سجلات هذه الوردية بعد إغلاقها: الصافي حسب السجلات الحالية يختلف عن قيم الإغلاق بمقدار :amount.',
+        'sold' => 'ما بيع في الوردية',
+        'invoices' => 'الفواتير',
+        'admissions' => 'الدخوليات',
+        'subscriptions' => 'الاشتراكات الشهرية المسجّلة',
+        'expenses' => 'المصاريف',
+        'empty' => 'لا يوجد',
+        'no_shift_invoice' => 'بلا وردية، احتُسبت حسب وقتها',
+        'time' => 'الوقت',
+        'number' => 'الرقم',
+        'name' => 'الاسم',
+        'contents' => 'المحتوى',
+        'admission_type' => 'نوع الدخولية',
+        'amount' => 'المبلغ',
+        'count_total' => ':count — :total',
     ],
 
     // Actions
@@ -81,8 +132,10 @@ return [
         'close_shift' => 'إغلاق الوردية',
         'delete_shift' => 'حذف الوردية',
         'add_item' => 'إضافة مادة',
+        'view_details' => 'تفاصيل الوردية',
         'print_report' => 'طباعة تقرير الإغلاق',
         'view_receipt' => 'عرض الإيصال',
+        'correct_counted_cash' => 'تصحيح النقد المعدود',
     ],
 
     // Shift closing report (print view)
@@ -111,6 +164,8 @@ return [
         'close_shift_confirm' => 'سيتم تثبيت المقبوضات والمصاريف وحساب الفرق. لا يمكن التراجع عن إغلاق الوردية.',
         'delete_shift_confirm' => 'سيتم حذف وردية مركز «:center» بتاريخ :date نهائياً. يُسمح بذلك فقط إذا كانت الوردية فارغة.',
         'shift_deleted' => 'تم حذف الوردية',
+        'correct_counted_cash_hint' => 'للأرقام التي كُتبت خطأً عند الإغلاق (مثلاً بالعملة القديمة). المقبوضات والمصاريف تبقى كما هي، ويُعاد حساب الفرق فقط. الرقم الأصلي والسبب يُحفظان ويظهران في الوردية وتقرير الإغلاق.',
+        'counted_cash_corrected' => 'تم تصحيح النقد المعدود',
     ],
 
     // Dashboard widgets
@@ -141,6 +196,9 @@ return [
         'shift_delete_closed' => 'لا يمكن حذف وردية مغلقة.',
         'shift_delete_has_invoices' => 'لا يمكن حذف الوردية: عليها فواتير (:count). الحذف مسموح فقط للوردية الفارغة.',
         'shift_delete_has_expenses' => 'لا يمكن حذف الوردية: عليها مصاريف (:count). الحذف مسموح فقط للوردية الفارغة.',
+        'correction_reason_required' => 'اكتب سبب التصحيح.',
+        'counted_cash_negative' => 'النقد المعدود لا يمكن أن يكون سالباً.',
+        'correct_open_shift' => 'الوردية ما زالت مفتوحة — أغلقها أولاً.',
     ],
 
 ];
