@@ -53,6 +53,8 @@ class ListCashShifts extends ListRecords
                         ->integer()
                         ->minValue(0)
                         ->suffix('SYP')
+                        // Centers move the whole drawer to the safe and start the day at zero.
+                        ->default(0)
                         ->required(),
 
                     // Today by default; a manager ticks this to enter a past day's sales.

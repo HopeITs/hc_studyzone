@@ -267,7 +267,8 @@ class ExpenseResource extends Resource
                 TextColumn::make('date')
                     ->label(__('finance.labels.date'))
                     ->date('Y-m-d')
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
 
                 TextColumn::make('type')
                     ->label(__('finance.labels.type'))
@@ -282,18 +283,21 @@ class ExpenseResource extends Resource
                         ExpenseType::Advance => 'danger',
                         ExpenseType::Other => 'gray',
                     })
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
 
                 TextColumn::make('payee')
                     ->label(__('finance.labels.payee'))
                     ->searchable()
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
 
                 TextColumn::make('amount')
                     ->label(__('finance.labels.amount'))
                     ->formatStateUsing(fn ($state) => number_format($state).' SYP')
                     ->color('danger')
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
 
                 TextColumn::make('center.name')
                     ->label(__('finance.labels.center'))
@@ -307,7 +311,8 @@ class ExpenseResource extends Resource
                 IconColumn::make('receipt_path')
                     ->label(__('finance.labels.has_receipt'))
                     ->boolean()
-                    ->state(fn (Expense $record) => filled($record->receipt_path)),
+                    ->state(fn (Expense $record) => filled($record->receipt_path))
+                    ->toggleable(),
 
                 TextColumn::make('shift_id')
                     ->label(__('finance.labels.shift'))

@@ -34,6 +34,7 @@ return [
         'line_total' => 'إجمالي البند',
         'total' => 'الإجمالي',
         'status' => 'الحالة',
+        'items_summary' => 'محتوى الفاتورة',
         'items_count' => 'عدد البنود',
         'user' => 'المستخدم',
         'created_at' => 'تاريخ الإنشاء',
@@ -61,8 +62,19 @@ return [
         'collect' => 'تحصيل',
         'cancel' => 'إلغاء',
         'view' => 'عرض',
+        'print' => 'طباعة',
         'edit' => 'تعديل',
         'add_line' => 'إضافة بند',
+    ],
+
+    'print' => [
+        'heading' => 'ترويسة الإيصال',
+        'heading_default' => 'بدل تبرع',
+        'heading_placeholder' => 'اكتب أي جملة، أو اتركها فارغة',
+        'heading_hint' => 'تظهر أعلى الإيصال، وتبقى محفوظة على هذا الجهاز حتى تغيّرها.',
+        'entry_title' => 'إيصال دخولية',
+        'admission' => 'رسم دخول: :type',
+        'entry_time' => 'وقت الدخول',
     ],
 
     'legacy_import' => [

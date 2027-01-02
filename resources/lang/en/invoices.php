@@ -34,6 +34,7 @@ return [
         'line_total' => 'Line Total',
         'total' => 'Total',
         'status' => 'Status',
+        'items_summary' => 'Invoice Contents',
         'items_count' => 'Lines Count',
         'user' => 'User',
         'created_at' => 'Created At',
@@ -61,8 +62,19 @@ return [
         'collect' => 'Collect',
         'cancel' => 'Cancel',
         'view' => 'View',
+        'print' => 'Print',
         'edit' => 'Edit',
         'add_line' => 'Add Line',
+    ],
+
+    'print' => [
+        'heading' => 'Receipt heading',
+        'heading_default' => 'بدل تبرع',
+        'heading_placeholder' => 'Type any sentence, or leave it empty',
+        'heading_hint' => 'Shown at the top of the receipt and remembered on this device until you change it.',
+        'entry_title' => 'Entry receipt',
+        'admission' => 'Entry fee: :type',
+        'entry_time' => 'Entry time',
     ],
 
     'legacy_import' => [

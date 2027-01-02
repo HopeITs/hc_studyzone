@@ -10,6 +10,7 @@ use App\Filament\Concerns\AuthorizesThroughCanMethods;
 use App\Filament\Resources\CashShiftResource\Pages\ListCashShifts;
 use App\Filament\Resources\CashShiftResource\Pages\ViewCashShift;
 use App\Models\CashShift;
+use App\Services\ShiftDetailsService;
 use App\Support\FinanceAccess;
 use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
@@ -21,6 +22,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
@@ -163,9 +165,7 @@ class CashShiftResource extends Resource
 
                         TextEntry::make('invoices_count')
                             ->label(__('finance.labels.invoices_count'))
-                            ->state(fn (CashShift $record): int => $record->invoices()
-                                ->where('status', InvoiceStatus::Paid->value)
-                                ->count()),
+                            ->state(fn (CashShift $record): int => $record->countedInvoices()->count()),
 
                         TextEntry::make('expected_cash')
                             ->label(__('finance.labels.expected_cash'))
@@ -221,6 +221,27 @@ class CashShiftResource extends Resource
                             ->columnSpanFull()
                             ->visible(fn (CashShift $record): bool => $record->wasCorrected()),
                     ])->columns(3),
+
+                View::make('filament.cash-shifts.details')
+                    ->columnSpanFull()
+                    ->viewData(function (CashShift $record): array {
+                        $service = app(ShiftDetailsService::class);
+
+                        return [
+                            'shift' => $record,
+                            'details' => $service->details($record),
+                            // Only who may read the financial report sees its numbers here.
+                            'comparison' => FinanceAccess::permits(UserPermission::ViewFinancialReport)
+                                ? $service->comparison($record)
+                                : null,
+                            'canSee' => [
+                                'invoices' => FinanceAccess::permits(UserPermission::ViewInvoices),
+                                'admissions' => FinanceAccess::permits(UserPermission::ViewEntries),
+                                'subscriptions' => FinanceAccess::permits(UserPermission::ViewEntries),
+                                'expenses' => FinanceAccess::permits(UserPermission::ViewExpenses),
+                            ],
+                        ];
+                    }),
             ]);
     }
 
@@ -236,7 +257,8 @@ class CashShiftResource extends Resource
             ->columns([
                 TextColumn::make('center.name')
                     ->label(__('finance.labels.center'))
-                    ->visible($isGeneralAdmin || $isCityAdmin),
+                    ->visible($isGeneralAdmin || $isCityAdmin)
+                    ->toggleable(),
 
                 TextColumn::make('user.name')
                     ->label(__('finance.labels.user'))
@@ -250,29 +272,34 @@ class CashShiftResource extends Resource
                         : null)
                     ->icon(fn (CashShift $record): ?string => $record->is_backdated ? 'heroicon-o-calendar-days' : null)
                     ->iconColor('warning')
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
 
                 TextColumn::make('closed_at')
                     ->label(__('finance.labels.closed_at'))
                     ->dateTime('Y-m-d H:i')
                     ->placeholder('-')
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
 
                 TextColumn::make('opening_cash')
                     ->label(__('finance.labels.opening_cash'))
-                    ->formatStateUsing(fn ($state) => number_format($state).' SYP'),
+                    ->formatStateUsing(fn ($state) => number_format($state).' SYP')
+                    ->toggleable(),
 
                 TextColumn::make('cash_income')
                     ->label(__('finance.labels.cash_income'))
                     ->formatStateUsing(fn ($state) => number_format($state).' SYP')
                     ->placeholder('-')
-                    ->color('success'),
+                    ->color('success')
+                    ->toggleable(),
 
                 TextColumn::make('expenses_total')
                     ->label(__('finance.labels.expenses_total'))
                     ->formatStateUsing(fn ($state) => number_format($state).' SYP')
                     ->placeholder('-')
-                    ->color('danger'),
+                    ->color('danger')
+                    ->toggleable(),
 
                 TextColumn::make('invoices_count')
                     ->label(__('finance.labels.invoices_count'))
@@ -281,7 +308,8 @@ class CashShiftResource extends Resource
                 TextColumn::make('counted_cash')
                     ->label(__('finance.labels.counted_cash'))
                     ->formatStateUsing(fn ($state) => number_format($state).' SYP')
-                    ->placeholder('-'),
+                    ->placeholder('-')
+                    ->toggleable(),
 
                 TextColumn::make('difference')
                     ->label(__('finance.labels.difference'))
@@ -292,7 +320,8 @@ class CashShiftResource extends Resource
                         $state < 0 => 'danger',
                         default => 'warning',
                     })
-                    ->placeholder('-'),
+                    ->placeholder('-')
+                    ->toggleable(),
 
                 TextColumn::make('status')
                     ->label(__('finance.labels.status'))
@@ -302,7 +331,8 @@ class CashShiftResource extends Resource
                         CashShiftStatus::Open => 'success',
                         CashShiftStatus::Closed => 'gray',
                     })
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
             ])
             ->filtersLayout(FiltersLayout::Modal)
             ->filtersFormColumns(2)
@@ -342,7 +372,9 @@ class CashShiftResource extends Resource
                     ),
             ])
             ->recordActions([
-                ViewAction::make(),
+                ViewAction::make()
+                    ->label(__('finance.actions.view_details'))
+                    ->icon('heroicon-o-clipboard-document-list'),
 
                 self::closeShiftAction(),
 

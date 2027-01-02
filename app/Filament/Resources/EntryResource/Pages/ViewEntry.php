@@ -172,6 +172,7 @@ class ViewEntry extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            EntryResource::printAction(),
             EditAction::make(),
             DeleteAction::make()->authorize(fn (): bool => EntryResource::canDelete($this->getRecord())),
         ];
