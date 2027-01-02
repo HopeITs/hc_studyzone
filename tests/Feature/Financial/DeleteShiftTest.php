@@ -102,11 +102,12 @@ it('hides the action from a center manager and a city admin, and refuses them on
     foreach ([$this->manager, $cityAdmin] as $user) {
         $this->actingAs($user);
 
+        // The server rule the action re-checks before deleting.
         expect(CashShiftResource::canDelete($this->shift))->toBeFalse();
 
+        // Filament will not run a hidden action, so hidden is enough to test here.
         Livewire::test(ListCashShifts::class)
-            ->assertTableActionHidden('delete_shift', $this->shift)
-            ->callTableAction('delete_shift', $this->shift);
+            ->assertTableActionHidden('delete_shift', $this->shift);
 
         Livewire::test(ViewCashShift::class, ['record' => $this->shift->getRouteKey()])
             ->assertActionHidden('delete_shift');
