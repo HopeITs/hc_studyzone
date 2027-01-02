@@ -73,6 +73,12 @@ return [
         'shift_details' => 'Shift Details',
         'live_values' => 'Live Values (Open Shift)',
         'snapshot_values' => 'Closing Snapshot',
+        'original_counted_cash' => 'Original counted cash',
+        'correction_note' => 'Correction reason',
+        'corrected_by' => 'Corrected by',
+        'corrected_at' => 'Corrected at',
+        'corrected_counted_cash' => 'Correct counted cash',
+        'counted_cash_corrected' => 'Corrected from :from to :to',
     ],
 
     // Actions
@@ -82,6 +88,7 @@ return [
         'add_item' => 'Add Item',
         'print_report' => 'Print Closing Report',
         'view_receipt' => 'View Receipt',
+        'correct_counted_cash' => 'Correct counted cash',
     ],
 
     // Shift closing report (print view)
@@ -108,6 +115,8 @@ return [
         'backdated_shift_opened' => 'Backdated shift opened for :day',
         'not_allowed' => 'You are not allowed to perform this action',
         'close_shift_confirm' => 'Cash income and expenses will be snapshotted and the difference calculated. Closing a shift cannot be undone.',
+        'correct_counted_cash_hint' => 'For a number typed wrong at the close (e.g. in the old pound). Income and expenses stay as they are; only the difference is recalculated. The original number and the reason are kept and shown on the shift and its close report.',
+        'counted_cash_corrected' => 'Counted cash corrected',
     ],
 
     // Dashboard widgets
@@ -135,6 +144,9 @@ return [
         'invalid_cost' => 'Cost cannot be negative',
         'no_open_shift' => 'This center has no open shift — open one first from the Cash & Shifts page.',
         'note_required_on_difference' => 'The difference is not zero — an explanatory note is required.',
+        'correction_reason_required' => 'Write the reason for the correction.',
+        'counted_cash_negative' => 'Counted cash cannot be negative.',
+        'correct_open_shift' => 'The shift is still open — close it first.',
     ],
 
 ];

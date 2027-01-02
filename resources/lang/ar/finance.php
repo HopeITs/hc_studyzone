@@ -73,6 +73,12 @@ return [
         'shift_details' => 'تفاصيل الوردية',
         'live_values' => 'القيم الحالية (وردية مفتوحة)',
         'snapshot_values' => 'قيم الإغلاق',
+        'original_counted_cash' => 'النقد المعدود الأصلي',
+        'correction_note' => 'سبب التصحيح',
+        'corrected_by' => 'صحّحه',
+        'corrected_at' => 'وقت التصحيح',
+        'corrected_counted_cash' => 'النقد المعدود الصحيح',
+        'counted_cash_corrected' => 'صُحّح من :from إلى :to',
     ],
 
     // Actions
@@ -82,6 +88,7 @@ return [
         'add_item' => 'إضافة مادة',
         'print_report' => 'طباعة تقرير الإغلاق',
         'view_receipt' => 'عرض الإيصال',
+        'correct_counted_cash' => 'تصحيح النقد المعدود',
     ],
 
     // Shift closing report (print view)
@@ -108,6 +115,8 @@ return [
         'backdated_shift_opened' => 'تم فتح وردية يوم :day بأثر رجعي',
         'not_allowed' => 'ليست لديك صلاحية لتنفيذ هذا الإجراء',
         'close_shift_confirm' => 'سيتم تثبيت المقبوضات والمصاريف وحساب الفرق. لا يمكن التراجع عن إغلاق الوردية.',
+        'correct_counted_cash_hint' => 'للأرقام التي كُتبت خطأً عند الإغلاق (مثلاً بالعملة القديمة). المقبوضات والمصاريف تبقى كما هي، ويُعاد حساب الفرق فقط. الرقم الأصلي والسبب يُحفظان ويظهران في الوردية وتقرير الإغلاق.',
+        'counted_cash_corrected' => 'تم تصحيح النقد المعدود',
     ],
 
     // Dashboard widgets
@@ -135,6 +144,9 @@ return [
         'invalid_cost' => 'التكلفة لا يمكن أن تكون سالبة',
         'no_open_shift' => 'لا توجد وردية مفتوحة لهذا المركز — افتح وردية أولاً من صفحة الصندوق والورديات.',
         'note_required_on_difference' => 'الفرق لا يساوي صفراً — يجب كتابة ملاحظة توضيحية.',
+        'correction_reason_required' => 'اكتب سبب التصحيح.',
+        'counted_cash_negative' => 'النقد المعدود لا يمكن أن يكون سالباً.',
+        'correct_open_shift' => 'الوردية ما زالت مفتوحة — أغلقها أولاً.',
     ],
 
 ];

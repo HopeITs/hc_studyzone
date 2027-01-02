@@ -34,7 +34,9 @@ class CashShift extends Model
         'cash_income' => 'integer',
         'expenses_total' => 'integer',
         'counted_cash' => 'integer',
+        'original_counted_cash' => 'integer',
         'difference' => 'integer',
+        'corrected_at' => 'datetime',
     ];
 
     public function center(): BelongsTo
@@ -45,6 +47,12 @@ class CashShift extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** The general admin who last corrected the counted cash, if any. */
+    public function corrector(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'corrected_by');
     }
 
     public function invoices(): HasMany
@@ -360,5 +368,65 @@ class CashShift extends Model
             // Keep the in-memory instance in sync with what was persisted.
             $this->setRawAttributes($shift->getAttributes(), true);
         });
+    }
+
+    /**
+     * Correct the counted cash of a closed shift (a number typed wrong, e.g.
+     * in the old pound). Income and expenses stay as they were snapshotted at
+     * the close; only the counted cash and the difference change.
+     *
+     * The first number ever typed is kept in original_counted_cash, so a
+     * second correction never loses it; the reason is required.
+     *
+     * @throws ValidationException when the shift is open, its month is locked, or no reason is given.
+     */
+    public function correctCountedCash(int $countedCash, string $reason, int $correctedBy): void
+    {
+        if (trim($reason) === '') {
+            throw ValidationException::withMessages([
+                'correction_note' => __('finance.validation.correction_reason_required'),
+            ]);
+        }
+
+        if ($countedCash < 0) {
+            throw ValidationException::withMessages([
+                'counted_cash' => __('finance.validation.counted_cash_negative'),
+            ]);
+        }
+
+        DB::transaction(function () use ($countedCash, $reason, $correctedBy): void {
+            /** @var self $shift Fresh, locked row so two corrections cannot cross. */
+            $shift = static::query()->lockForUpdate()->findOrFail($this->id);
+
+            if ($shift->isOpen()) {
+                throw ValidationException::withMessages([
+                    'shift' => __('finance.validation.correct_open_shift'),
+                ]);
+            }
+
+            if (LockedMonth::isLocked($shift->opened_at) || LockedMonth::isLocked($shift->closed_at)) {
+                throw ValidationException::withMessages([
+                    'shift' => __('finance.validation.month_locked'),
+                ]);
+            }
+
+            $expectedCash = (int) $shift->opening_cash + (int) $shift->cash_income - (int) $shift->expenses_total;
+
+            $shift->forceFill([
+                'original_counted_cash' => $shift->original_counted_cash ?? $shift->counted_cash,
+                'counted_cash' => $countedCash,
+                'difference' => $countedCash - $expectedCash,
+                'correction_note' => trim($reason),
+                'corrected_by' => $correctedBy,
+                'corrected_at' => now(),
+            ])->save();
+
+            $this->setRawAttributes($shift->getAttributes(), true);
+        });
+    }
+
+    public function wasCorrected(): bool
+    {
+        return $this->corrected_at !== null;
     }
 }
