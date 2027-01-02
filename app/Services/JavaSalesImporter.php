@@ -9,6 +9,7 @@ use App\Enums\InvoiceStatus;
 use App\Models\InventoryItem;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
+use App\Support\JavaSaleLine;
 use App\Support\JavaSalesSheet;
 use App\Support\XlsxStreamReader;
 use Carbon\Carbon;
@@ -66,7 +67,7 @@ class JavaSalesImporter
         $stats = [
             'type' => 'java_sales', 'invoices_created' => 0, 'invoices_replaced' => 0, 'invoices_skipped' => 0,
             'lines' => 0, 'total' => 0, 'items_created' => 0, 'first' => null, 'last' => null,
-            'excluded_lines' => 0, 'excluded_total' => 0,
+            'excluded_lines' => 0, 'excluded_total' => 0, 'dashboard_lines' => 0, 'dashboard_total' => 0,
         ];
 
         $workbook = new XlsxStreamReader($path);
@@ -85,7 +86,10 @@ class JavaSalesImporter
             return ['type' => 'other'] + $stats;
         }
 
-        $invoices = $this->parse($rows);
+        // The raw export was already filtered while reading; the converted
+        // sheet is filtered here.
+        $invoices = $this->withoutExcluded($this->parse($rows), $excludedSections, $stats);
+        $invoices = $this->withoutDashboardServices($invoices, $centerId, $stats);
 
         if ($invoices === [] && $this->errors === []) {
             $this->errors[] = 'الملف لا يحتوي أي سطر مبيعات.';
@@ -114,6 +118,105 @@ class JavaSalesImporter
         $dryRun ? DB::rollBack() : DB::commit();
 
         return $stats;
+    }
+
+    /**
+     * What import() would save from this file, without saving anything; null
+     * when it is not a sales file. Problems are left in $errors.
+     *
+     * @param  list<string>  $excludedSections
+     * @return array<string, mixed>|null see JavaSalesPreview::build()
+     */
+    public function preview(
+        string $path,
+        int $centerId,
+        array $excludedSections = JavaSalesExporter::ENTRY_SECTIONS,
+        ?CarbonInterface $newCurrencyFrom = null,
+    ): ?array {
+        $this->errors = [];
+        $stats = [];
+        $workbook = new XlsxStreamReader($path);
+
+        // Nothing is excluded while reading, so what is left out can be shown.
+        $rows = JavaSalesExporter::isRawWorkbook($workbook)
+            ? $this->rawRows($workbook, [], $newCurrencyFrom, $stats)
+            : $this->sheetRows($workbook);
+
+        if ($rows === null) {
+            return null;
+        }
+
+        $invoices = $this->errors === [] ? $this->parse($rows) : [];
+        $this->assertNewCurrency($invoices);
+
+        return app(JavaSalesPreview::class)->build($this->errors === [] ? $invoices : [], $centerId, $excludedSections);
+    }
+
+    /**
+     * @param  array<array-key, array{date: Carbon, lines: list<array<string, mixed>>}>  $invoices
+     * @param  list<string>  $excludedSections
+     * @param  array<string, mixed>  $stats
+     * @return array<array-key, array{date: Carbon, lines: list<array<string, mixed>>}>
+     */
+    private function withoutExcluded(array $invoices, array $excludedSections, array &$stats): array
+    {
+        foreach ($invoices as $number => $invoice) {
+            $kept = [];
+
+            foreach ($invoice['lines'] as $line) {
+                if (JavaSaleLine::isExcluded($line['section'], $line['name'], $excludedSections)) {
+                    $stats['excluded_lines']++;
+                    $stats['excluded_total'] += $line['line_total'];
+
+                    continue;
+                }
+
+                $kept[] = $line;
+            }
+
+            $invoices[$number]['lines'] = $kept;
+        }
+
+        return array_filter($invoices, fn (array $invoice): bool => $invoice['lines'] !== []);
+    }
+
+    /**
+     * Leaves to the dashboard what it already holds (services of the same day,
+     * subscriptions since it began registering them: see JavaSalesPreview), so
+     * the finance report counts each sale once.
+     *
+     * @param  array<array-key, array{date: Carbon, lines: list<array<string, mixed>>}>  $invoices
+     * @param  array<string, mixed>  $stats
+     * @return array<array-key, array{date: Carbon, lines: list<array<string, mixed>>}>
+     */
+    private function withoutDashboardServices(array $invoices, int $centerId, array &$stats): array
+    {
+        if ($invoices === []) {
+            return $invoices;
+        }
+
+        $days = array_map(fn (array $invoice): string => $invoice['date']->toDateString(), array_values($invoices));
+        $dashboard = app(JavaSalesPreview::class)->dashboardSales($centerId, min($days), max($days));
+
+        foreach ($invoices as $number => $invoice) {
+            $day = $invoice['date']->toDateString();
+            $kept = [];
+
+            foreach ($invoice['lines'] as $line) {
+                if (JavaSalesPreview::isOnDashboard($dashboard, JavaSalesPreview::kind($line['name']), $day)) {
+                    $stats['dashboard_lines']++;
+                    $stats['dashboard_total'] += $line['line_total'];
+
+                    continue;
+                }
+
+                $kept[] = $line;
+            }
+
+            $invoices[$number]['lines'] = $kept;
+        }
+
+        return array_filter($invoices, fn (array $invoice): bool => $invoice['lines'] !== []);
     }
 
     /**
